@@ -10,18 +10,25 @@
 
 Instead of separating a program counter (`PC`), instruction memory, and data registers like a traditional Von Neumann processor, **VPL models a program as a discrete-time state-space machine** defined by the 5-tuple:
 
-\[P = (M,\, C,\, D,\, c_0,\, x_0)\]
+$$
+P = (M,\, C,\, D,\, c_0,\, x_0)
+$$
 
-At every discrete execution tick \(t \in \{0, 1, 2, \dots\}\), the control state vector \(c_t \in \mathbb{R}^n\) (or \(\mathbb{C}^n\)) and data state vector \(x_t \in \mathbb{R}^m\) (or \(\mathbb{C}^m\)) evolve via two coupled laws:
+At every discrete execution tick $t \in \{0, 1, 2, \dots\}$, the control state vector $c_t \in \mathbb{R}^n$ (or $\mathbb{C}^n$) and data state vector $x_t \in \mathbb{R}^m$ (or $\mathbb{C}^m$) evolve via two coupled laws:
 
-\[c_{t+1} = C(x_t)\, M\, c_t\]
-\[x_{t+1} = D(c_t,\, x_t)\]
+$$
+c_{t+1} = C(x_t)\, M\, c_t
+$$
 
-* **Program Topology Matrix (\(M \in \{0,1\}^{n \times n}\)):** Static binary adjacency matrix encoding allowable control transitions (program wiring), independent of runtime data.
-* **Diagonal Condition Matrix (\(C(x_t) = \operatorname{diag}(\gamma_1(x_t), \dots, \gamma_n(x_t))\)):** Evaluates data predicates and piecewise-linear hyperplane guards (\(\gamma_i(x_t) \in \{0,1\}\)) to gate active control transitions and ReLU nonlinearities.
-* **Data Evolution Operator (\(D(c_t, x_t)\)):** Applies active state transformations weighted by \(c_t\), executing independent blocks concurrently.
-* **Phasor Loops (\(\phi_{t+1} = e^{j 2\pi / N}\phi_t\)):** Deterministic periodic loops map to unit-circle phase rotations in \(\mathbb{C}\), eliminating branch instructions and loop counters.
-* **Zero-Vector Halting (\(c_T = \mathbf{0}\)):** Computation terminates cleanly when control flow exits all gated nodes and collapses to \(c_T = \mathbf{0}\).
+$$
+x_{t+1} = D(c_t,\, x_t)
+$$
+
+* **Program Topology Matrix ( $M \in \{0,1\}^{n \times n}$ ):** Static binary adjacency matrix encoding allowable control transitions (program wiring), independent of runtime data.
+* **Diagonal Condition Matrix ( $C(x_t) = \operatorname{diag}(\gamma_1(x_t), \dots, \gamma_n(x_t))$ ):** Evaluates data predicates and piecewise-linear hyperplane guards ($\gamma_i(x_t) \in \{0,1\}$) to gate active control transitions and ReLU nonlinearities.
+* **Data Evolution Operator ( $D(c_t, x_t)$ ):** Applies active state transformations weighted by $c_t$, executing independent blocks concurrently.
+* **Phasor Loops ( $\phi_{t+1} = e^{j 2\pi / N}\phi_t$ ):** Deterministic periodic loops map to unit-circle phase rotations in $\mathbb{C}$, eliminating branch instructions and loop counters.
+* **Zero-Vector Halting ( $c_T = \mathbf{0}$ ):** Computation terminates cleanly when control flow exits all gated nodes and collapses to $c_T = \mathbf{0}$.
 
 ---
 
@@ -29,26 +36,26 @@ At every discrete execution tick \(t \in \{0, 1, 2, \dots\}\), the control state
 
 In VPL, parallelism requires no threads, locks, or instruction schedulers—it emerges directly from the algebra:
 
-1. **Task / Branch Parallelism (Multi-Hot Control \(\Vert{}c_t\Vert{}_0 > 1\)):** Because \(c_t\) is a vector rather than a scalar `PC`, multi-fanout columns in \(M\) activate multiple control nodes simultaneously across non-interfering data subspaces.
-2. **Datapath / SIMD Parallelism (Block-Diagonal Decomposition \(D = \bigoplus_k D_k\)):** Within each step, independent operations across disjoint data indices decompose into a direct sum of sub-operators that synthesize directly into parallel hardware datapaths.
+1. **Task / Branch Parallelism (Multi-Hot Control $\Vert c_t \Vert_0 > 1$):** Because $c_t$ is a vector rather than a scalar `PC`, multi-fanout columns in $M$ activate multiple control nodes simultaneously across non-interfering data subspaces.
+2. **Datapath / SIMD Parallelism (Block-Diagonal Decomposition $D = \bigoplus_k D_k$):** Within each step, independent operations across disjoint data indices decompose into a direct sum of sub-operators that synthesize directly into parallel hardware datapaths.
 
 ---
 
 ## Runnable Demos
 
-### 1. Trained `micrograd` MLP \(\rightarrow\) Digital RTL & Analog Crossbar (`examples/micrograd_vem.py`)
+### 1. Trained `micrograd` MLP $\rightarrow$ Digital RTL & Analog Crossbar (`examples/micrograd_vem.py`)
 Trains a 2-layer ReLU MLP using a built-in scalar autograd engine (`karpathy/micrograd`), lowers the trained weights into VPL IR, verifies `0.000` floating-point discrepancy, and emits two physical hardware targets:
 * **Digital Verilog (`generated/vpl_micrograd_vem.v`):** 16-bit `Q8.8` fixed-point accelerator with **2-clock-cycle deterministic latency** (6 parallel MAC + ReLU guard units in Layer 1, linear projection in Layer 2) and zero program counter.
-* **Analog SPICE (`generated/vpl_micrograd_analog.cir`):** Continuous-time resistor conductance crossbar (\(G_{ij} = \vert{}W_{ij}\vert{} / R_{\text{ref}}\)) with op-amp virtual-ground summers and ideal diode ReLU clamps.
+* **Analog SPICE (`generated/vpl_micrograd_analog.cir`):** Continuous-time resistor conductance crossbar ($G_{ij} = \vert W_{ij} \vert / R_{\text{ref}}$) with op-amp virtual-ground summers and ideal diode ReLU clamps.
 
 ### 2. 8-Point Radix-2 FFT (`examples/fft8_vem.py`)
-Lowers a Cooley-Tukey 8-point FFT into `v13`’s \(P = (M, C, D, c_0, x_0)\) across 3 phasor ticks with 4 parallel \(2 \times 2\) butterfly blocks per tick:
+Lowers a Cooley-Tukey 8-point FFT into `v13`’s $P = (M, C, D, c_0, x_0)$ across 3 phasor ticks with 4 parallel $2 \times 2$ butterfly blocks per tick:
 * Matches `numpy.fft.fft` to machine precision (`~1e-16` error).
-* Automatically folds trivial twiddle rotations (\(W_8^0 = 1\) and \(W_8^2 = -j\)) into pure wire routing and sign inversions (**0 DSP multipliers**).
+* Automatically folds trivial twiddle rotations ($W_8^0 = 1$ and $W_8^2 = -j$) into pure wire routing and sign inversions (**0 DSP multipliers**).
 * Includes a self-checking Verilog testbench (`tb_vpl_fft8_v13`) for `iverilog`.
 
 ### 3. Execution Animations (`examples/animate_fft8_vem.py` & `examples/animate_xor_vem.py`)
-Generates cycle-by-cycle GIF visualizations showing the control phasor ring \(c_t\), block-diagonal operator sparsity \(D = \bigoplus_k D_k\), and hyperplane guard switching \(C(x_t)\).
+Generates cycle-by-cycle GIF visualizations showing the control phasor ring $c_t$, block-diagonal operator sparsity $D = \bigoplus_k D_k$, and hyperplane guard switching $C(x_t)$.
 
 ---
 
@@ -96,4 +103,3 @@ VPL/
 This project started from an engineering intuition sparked while reading Nielsen & Chuang (*Quantum Computation and Quantum Information*), combining a mixed software and electrical engineering background. Because formal abstract algebra and quantum mechanics are not my primary background, I used LLMs (ChatGPT in early exploration and Gemini for formalizing the state-space equations, writing the Python lowering passes, and building the hardware emitters) as a collaborative tool to turn the intuition into runnable code.
 
 Mathematical critique, FPGA synthesis feedback (`Yosys`/`nextpnr`), and SPICE simulation insights are warmly welcomed!
-
