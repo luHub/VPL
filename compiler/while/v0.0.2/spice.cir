@@ -1,0 +1,31 @@
+* --------------------------------------------------
+* NGSPICE analog "while loop" emulation (fixed driver)
+* --------------------------------------------------
+
+.param STEP=0.1m
+.param STOP=10m
+
+* Reference voltage (5 V target)
+Vref ref 0 DC 5
+
+* Define node x and keep it connected to ground
+Cstore x 0 1uF IC=0        ; holds "x"
+Rleak  x 0 1Meg            ; ensures DC path
+
+* Comparator output: (5 - x)
+Ecmp cmp 0 VALUE = { V(ref) - V(x) }
+
+* Diode passes positive comparator output (active when x < 5)
+D1 cmp cond Dmod
+.model Dmod D(Is=1e-15 Rs=10)
+
+* Pull-down to define cond node
+Rpull cond 0 1Meg
+
+* --- DRIVER: provides current into x while cond > 0
+Gdrive x 0 VALUE = { 1e-3 * V(cond) }  ; 1 mA × cond
+
+* --- Simulation control
+.tran {STEP} {STOP}
+.print tran V
+

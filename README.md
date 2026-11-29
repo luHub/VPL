@@ -1,161 +1,74 @@
-# VPL — Vector Phasor Language
+# Vector Phasor Language (VPL)
 
-**A mathematical framework and compiler Intermediate Representation (IR) for viewing programs as geometric motion—and compiling software directly into dedicated digital and analog circuits.**
+**An experimental state-space compiler IR that lowers neural networks (`micrograd`) and DSP kernels (FFTs) directly into deterministic Verilog RTL and continuous-time analog SPICE netlists.**
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE.md)
-[![Status: Research & PoC](https://img.shields.io/badge/Status-Research%20%26%20PoC-orange.svg)](#roadmap--demos)
-
+![VPL micrograd Decision Boundary & Hyperplane Guards](generated/vpl_micrograd_comparison.png)
 
 ---
 
-## Core Intuition
+## Core Idea & Mathematical Model (`paper_v13`)
 
-Why represent computation solely as sequential text instructions on a general-purpose CPU when physical reality operates on vectors, fields, and oscillations?
+Instead of separating a program counter (`PC`), instruction memory, and data registers like a traditional Von Neumann processor, **VPL models a program as a discrete-time state-space machine** defined by the 5-tuple:
 
-**Vector Phasor Language (VPL)** models a program as a discrete-time **Vector Evolution Machine (VEM)**:
-* **Program State** is a single unified vector combining control flow and data variables in orthogonal subspaces.
-* **Loops (`while` / `for`)** are **phasors** ($e^{j\phi}$) rotating through phase states rather than imperative jumps.
-* **Conditionals & Neural Activations (e.g., ReLU)** are **geometric hyperplane guards** clamping or redirecting trajectories in state space.
-* **Parallelism** emerges naturally whenever the transition operator decomposes into block-diagonal submatrices—requiring no thread schedulers, locks, or operating system overhead.
+\[P = (M,\, C,\, D,\, c_0,\, x_0)\]
 
-Once lowered into **VPL IR**, high-level algorithms (such as Fast Fourier Transforms or neural network layers) can be synthesized directly into **Digital RTL (Verilog/FPGA)**, **Analog/Mixed-Signal Circuits (SPICE)**, or future **Quantum Circuits**.
+At every discrete execution tick \(t \in \{0, 1, 2, \dots\}\), the control state vector \(c_t \in \mathbb{R}^n\) (or \(\mathbb{C}^n\)) and data state vector \(x_t \in \mathbb{R}^m\) (or \(\mathbb{C}^m\)) evolve via two coupled laws:
 
----
+\[c_{t+1} = C(x_t)\, M\, c_t\]
+\[x_{t+1} = D(c_t,\, x_t)\]
 
-## The 5 Governing Equations of VPL
-
-Every VPL IR program is completely defined by the 5-tuple $\mathcal{P} = \langle \mathcal{H}, M, c, \mathcal{G}, P_{\mathrm{halt}} \rangle$:
-
-### 1. Unified State Space Law (Kinematics)
-
-$$
-\mathcal{H} = \mathcal{H}_C \oplus \mathcal{H}_D,
-\qquad
-X(t) = \begin{bmatrix} C(t) \\ D(t) \end{bmatrix}
-\in \mathbb{C}^{n_C} \oplus \mathbb{R}^{n_D}
-$$
-
-> Control flow $C(t)$ and program variables/tensors $D(t)$ occupy orthogonal subspaces of a single state vector $X(t)$. There is no external program counter or separate memory bus.
-
-### 2. Evolution Law (Dynamics)
-
-$$
-X(t+1) = M X(t) + c,
-\qquad
-M = \begin{bmatrix}
-M_{CC} & M_{CD} \\
-M_{DC} & M_{DD}
-\end{bmatrix}
-$$
-
-> Execution advances in discrete steps via a coupled affine operator: $M_{CC}$ drives control transitions, $M_{CD}$ handles data-dependent branching, $M_{DC}$ gates data writes, $M_{DD}$ performs intrinsic arithmetic/matrix multiplication, and $c$ injects constants/biases.
-
-### 3. Phasor Control & Constraint Law (Iteration & Non-Linearity)
-
-$$
-C(t) = \sum_{i=1}^{n_C} a_i e^{j\phi_i(t)} e_{c_i},
-\qquad
-\Phi_{\mathrm{loop}} = \Phi_{\mathrm{cond}} \cdot \Phi_{\mathrm{body}} \cdot \Phi_{\mathrm{back}}
-$$
-
-Hyperplane guards are represented by
-
-$$
-\mathcal{G}: C_p X(t) + c_p \geq 0.
-$$
-
-> Iterative loops are cyclic phase rotations ($e^{j\phi_i}$), enabling spatial unrolling versus temporal folding (time-multiplexing). Non-linearities and branches act as hyperplane guards $\mathcal{G} = (C_p, c_p)$.
-
-### 4. Structural Parallelism Law (Superposition without Threads)
-
-$$
-M = \bigoplus_{k=1}^{K} M_k
-= \mathrm{diag}(M_1, M_2, \ldots, M_K)
-$$
-
-$$
-X(t+1) = \sum_{i \in \mathcal{A}(t)} \alpha_i M_i X(t)
-$$
-
-> Independent operations decompose into block-diagonal submatrices, synthesizing directly into concurrent physical hardware datapaths.
-
-### 5. Halting & Projection Law (Termination & Readout)
-
-$$
-P_{\mathrm{halt}} X(t) \neq 0,
-\qquad
-M_{CC} e_{\mathrm{halt}} = e_{\mathrm{halt}},
-\qquad
-Y_{\mathrm{out}} = P_D X(t)
-$$
-
-> Computation terminates when $C(t)$ enters an absorbing eigenstate $e_{\mathrm{halt}}$ ($\lambda = 1$), projecting the final result $Y_{\mathrm{out}}$ onto physical output pins.
+* **Program Topology Matrix (\(M \in \{0,1\}^{n \times n}\)):** Static binary adjacency matrix encoding allowable control transitions (program wiring), independent of runtime data.
+* **Diagonal Condition Matrix (\(C(x_t) = \operatorname{diag}(\gamma_1(x_t), \dots, \gamma_n(x_t))\)):** Evaluates data predicates and piecewise-linear hyperplane guards (\(\gamma_i(x_t) \in \{0,1\}\)) to gate active control transitions and ReLU nonlinearities.
+* **Data Evolution Operator (\(D(c_t, x_t)\)):** Applies active state transformations weighted by \(c_t\), executing independent blocks concurrently.
+* **Phasor Loops (\(\phi_{t+1} = e^{j 2\pi / N}\phi_t\)):** Deterministic periodic loops map to unit-circle phase rotations in \(\mathbb{C}\), eliminating branch instructions and loop counters.
+* **Zero-Vector Halting (\(c_T = \mathbf{0}\)):** Computation terminates cleanly when control flow exits all gated nodes and collapses to \(c_T = \mathbf{0}\).
 
 ---
 
-## Compiler Architecture & Hardware Mapping
+## Two Axes of Native Parallelism
 
-VPL bridges high-level code (Python / C / C++) and formal mathematics into physical hardware through a 6-stage pipeline:
+In VPL, parallelism requires no threads, locks, or instruction schedulers—it emerges directly from the algebra:
 
-```text
-[ Python / C / Neural Graph ]
-             │
-             ▼
-  1. Extractor & 2. Translator   ──► Lowers AST / computation graph to VPL primitives
-             │
-             ▼
-  3. Expander & 4. Phasor Pass   ──► Builds block-sparse M, folds phasor cycles, permutes block-diagonals
-             │
-             ▼
-       5. VEM Simulator          ──► Verifies X(t+1) = M X(t) + c algebraically
-             │
-             ▼
-     6. Physical Mapping         ──► Emits Digital Verilog (.v) or Analog SPICE (.cir)
-```
-
-### Physical Synthesis Mapping
-
-| VPL IR Primitive | Digital RTL (`Verilog` / FPGA) | Analog / Mixed-Signal (`NGSPICE`) |
-| :--- | :--- | :--- |
-| **State Vector $X(t)$** | Clocked D-Flip-Flop registers | Sample-and-hold capacitors / node voltages |
-| **Operator $M_{DD} X + c$** | Combinational DSP multipliers & adder trees | Conductance crossbar ($G = 1/R$) + bias sources |
-| **Phasor Control $C(t)$** | One-hot / phase-encoded Finite State Machine | Multi-phase non-overlapping clock generator |
-| **Hyperplane Guard $\mathcal{G}$** | Signed comparator + 2:1 multiplexer (ReLU) | Op-amp comparator / precision diode clamp |
-| **Block Diagonal $\bigoplus M_k$** | Parallel independent hardware modules | Decoupled analog sub-circuits |
-| **Projection $P_{\mathrm{halt}}, P_D$** | `done` status wire + output data bus | Threshold detector + output buffer amplifier |
+1. **Task / Branch Parallelism (Multi-Hot Control \(\Vert{}c_t\Vert{}_0 > 1\)):** Because \(c_t\) is a vector rather than a scalar `PC`, multi-fanout columns in \(M\) activate multiple control nodes simultaneously across non-interfering data subspaces.
+2. **Datapath / SIMD Parallelism (Block-Diagonal Decomposition \(D = \bigoplus_k D_k\)):** Within each step, independent operations across disjoint data indices decompose into a direct sum of sub-operators that synthesize directly into parallel hardware datapaths.
 
 ---
 
-## Quickstart & Demos
+## Runnable Demos
 
-### Prerequisites
-* **Python 3.10+** with `numpy` (for IR lowering and algebraic VEM simulation)
-* *(Optional)* **Icarus Verilog** (`iverilog`) or **Yosys** for digital RTL simulation & FPGA synthesis
-* *(Optional)* **NGSPICE** (`ngspice`) for analog circuit waveform verification
+### 1. Trained `micrograd` MLP \(\rightarrow\) Digital RTL & Analog Crossbar (`examples/micrograd_vem.py`)
+Trains a 2-layer ReLU MLP using a built-in scalar autograd engine (`karpathy/micrograd`), lowers the trained weights into VPL IR, verifies `0.000` floating-point discrepancy, and emits two physical hardware targets:
+* **Digital Verilog (`generated/vpl_micrograd_vem.v`):** 16-bit `Q8.8` fixed-point accelerator with **2-clock-cycle deterministic latency** (6 parallel MAC + ReLU guard units in Layer 1, linear projection in Layer 2) and zero program counter.
+* **Analog SPICE (`generated/vpl_micrograd_analog.cir`):** Continuous-time resistor conductance crossbar (\(G_{ij} = \vert{}W_{ij}\vert{} / R_{\text{ref}}\)) with op-amp virtual-ground summers and ideal diode ReLU clamps.
 
-### 1. Run the 2-Layer XOR Neural Circuit Demo
+### 2. 8-Point Radix-2 FFT (`examples/fft8_vem.py`)
+Lowers a Cooley-Tukey 8-point FFT into `v13`’s \(P = (M, C, D, c_0, x_0)\) across 3 phasor ticks with 4 parallel \(2 \times 2\) butterfly blocks per tick:
+* Matches `numpy.fft.fft` to machine precision (`~1e-16` error).
+* Automatically folds trivial twiddle rotations (\(W_8^0 = 1\) and \(W_8^2 = -j\)) into pure wire routing and sign inversions (**0 DSP multipliers**).
+* Includes a self-checking Verilog testbench (`tb_vpl_fft8_v13`) for `iverilog`.
 
-Lowers a 2-layer ReLU MLP into the 5-tuple `VPLProgramIR`, verifies the truth table in the algebraic VEM simulator, and emits both Verilog and SPICE netlists:
+### 3. Execution Animations (`examples/animate_fft8_vem.py` & `examples/animate_xor_vem.py`)
+Generates cycle-by-cycle GIF visualizations showing the control phasor ring \(c_t\), block-diagonal operator sparsity \(D = \bigoplus_k D_k\), and hyperplane guard switching \(C(x_t)\).
 
+---
+
+## Quickstart
+
+### 1. Install Dependencies
 ```bash
-python examples/xor_vem.py
+pip install numpy matplotlib pillow
 ```
 
-* **Simulate Digital RTL (Icarus Verilog):**
-  ```bash
-  iverilog -o build/xor_sim generated/vpl_xor_vem.v && vvp build/xor_sim
-  ```
-* **Simulate Analog Circuit (NGSPICE):**
-  ```bash
-  ngspice -b generated/vpl_xor_analog.cir
-  ```
+### 2. Run the `micrograd`-to-Silicon Compiler
+```bash
+python examples/micrograd_vem.py
+```
+Prints the 4-stage compiler storyboard and writes `vpl_micrograd_vem.v`, `vpl_micrograd_analog.cir`, and `vpl_micrograd_comparison.png` into `generated/`.
 
-### 2. Run the 8-Point Radix-2 FFT Demo
-
-Demonstrates complex phasor twiddle rotations ($W_8^k = e^{-j 2\pi k / 8}$) and block-diagonal butterfly decomposition lowered into VPL IR:
-
+### 3. Run & Simulate the 8-Point FFT in Verilog
 ```bash
 python examples/fft8_vem.py
+iverilog -o generated/sim_v13.vvp generated/vpl_fft8_v13.v && vvp generated/sim_v13.vvp
 ```
 
 ---
@@ -164,30 +77,23 @@ python examples/fft8_vem.py
 
 ```text
 VPL/
-├── compiler/      # VPL IR dataclasses, AST/graph lowering, phasor optimizer, and Verilog/SPICE emitters
-├── examples/      # Runnable PoC scripts (While loop, 8-point FFT, 2-layer XOR neural network)
-├── paper/         # Mathematical formalism and proofs for the Vector Evolution Machine (VEM)
-├── binnacle/      # Research logs, design notes, and architectural experiments
-└── LICENSE.md     # GNU General Public License v3.0
+├── examples/
+│   ├── micrograd_vem.py      # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
+│   ├── fft8_vem.py           # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
+│   ├── xor_vem.py            # 2-layer XOR network -> VPL IR -> Verilog & SPICE
+│   ├── animate_fft8_vem.py   # Generates cycle-by-cycle FFT execution GIF
+│   └── animate_xor_vem.py    # Generates ReLU hyperplane guard switching GIF
+├── generated/                # Sample emitted Verilog (.v), SPICE (.cir), and plots (.png)
+├── docs/                     # Theoretical reference (paper_v13.pdf) & diagrams
+├── requirements.txt
+└── README.md
 ```
 
 ---
 
-## Roadmap & Demos
+## Acknowledgments & Context
 
-* [x] **Mathematical Foundation:** Vector Evolution Machine (VEM) state space, phasor control, and block-diagonal parallelism (`paper/`).
-* [x] **Demo 1 — While Loop:** Basic iterative state evolution in VPL IR.
-* [x] **Demo 2 — 2-Layer Neural Network (XOR):** Lowering affine layers + ReLU hyperplane guards into Verilog RTL and NGSPICE netlists.
-* [ ] **Demo 3 — Fast Fourier Transform (FFT):** 8-point Radix-2 Cooley-Tukey FFT lowered to FPGA fabric via `Yosys`/`nextpnr`.
-* [ ] **Demo 4 — `micrograd` / ONNX Frontend:** Automated ingestion of small trained neural networks with phasor time-multiplexing.
-* [ ] **Future — Quantum Backend:** Mapping unitary phasor operators to OpenQASM circuits.
+This project started from an engineering intuition sparked while reading Nielsen & Chuang (*Quantum Computation and Quantum Information*), combining a mixed software and electrical engineering background. Because formal abstract algebra and quantum mechanics are not my primary background, I used LLMs (ChatGPT in early exploration and Gemini for formalizing the state-space equations, writing the Python lowering passes, and building the hardware emitters) as a collaborative tool to turn the intuition into runnable code.
 
----
+Mathematical critique, FPGA synthesis feedback (`Yosys`/`nextpnr`), and SPICE simulation insights are warmly welcomed!
 
-## Peer Review & Contributions
-
-This project is actively evolving and open to mathematical and hardware engineering peer review. If you spot edge cases in the formalism, have suggestions for the IR schema, or want to test generated netlists on FPGA/SPICE toolchains, please open an **Issue** or submit a **Merge Request / Pull Request**.
-
-* **Author:** Lucio Guerchi
-* **License:** GPL-3.0 (see [LICENSE.md](LICENSE.md))
-* *Transparency Note: Parts of the documentation, prototype code, and hardware emission scripts in this repository were drafted with AI assistance under the author's architectural direction.*
