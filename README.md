@@ -24,11 +24,11 @@ $$
 x_{t+1} = D(c_t,\, x_t)
 $$
 
-* **Program Topology Matrix ( $M \in \{0,1\}^{n \times n}$ ):** Static binary adjacency matrix encoding allowable control transitions (program wiring), independent of runtime data.
-* **Diagonal Condition Matrix ( $C(x_t) = \operatorname{diag}(\gamma_1(x_t), \dots, \gamma_n(x_t))$ ):** Evaluates data predicates and piecewise-linear hyperplane guards ($\gamma_i(x_t) \in \{0,1\}$) to gate active control transitions and ReLU nonlinearities.
-* **Data Evolution Operator ( $D(c_t, x_t)$ ):** Applies active state transformations weighted by $c_t$, executing independent blocks concurrently.
-* **Phasor Loops ( $\phi_{t+1} = e^{j 2\pi / N}\phi_t$ ):** Deterministic periodic loops map to unit-circle phase rotations in $\mathbb{C}$, eliminating branch instructions and loop counters.
-* **Zero-Vector Halting ( $c_T = \mathbf{0}$ ):** Computation terminates cleanly when control flow exits all gated nodes and collapses to $c_T = \mathbf{0}$.
+* **Program Topology Matrix** — $M \in \{0,1\}^{n \times n}$: Static binary adjacency matrix encoding allowable control transitions (program wiring), independent of runtime data.
+* **Diagonal Condition Matrix** — $C(x_t) = \mathrm{diag}(\gamma_1(x_t), \dots, \gamma_n(x_t))$: Evaluates data predicates and piecewise-linear hyperplane guards ($\gamma_i(x_t) \in \{0,1\}$) to gate active control transitions and ReLU nonlinearities.
+* **Data Evolution Operator** — $D(c_t, x_t)$: Applies active state transformations weighted by $c_t$, executing independent blocks concurrently.
+* **Phasor Loops** — $\phi_{t+1} = e^{j 2\pi / N}\phi_t$: Deterministic periodic loops map to unit-circle phase rotations in $\mathbb{C}$, eliminating branch instructions and loop counters.
+* **Zero-Vector Halting** — $c_T = \mathbf{0}$: Computation terminates cleanly when control flow exits all gated nodes and collapses to $c_T = \mathbf{0}$.
 
 ---
 
