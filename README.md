@@ -77,7 +77,7 @@ iverilog -o generated/sim_v13.vvp generated/vpl_fft8_v13.v && vvp generated/sim_
 
 ```text
 VPL/
-├── examples/
+├── examples/v12
 │   ├── micrograd_vem.py      # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
 │   ├── fft8_vem.py           # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
 │   ├── xor_vem.py            # 2-layer XOR network -> VPL IR -> Verilog & SPICE
