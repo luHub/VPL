@@ -84,7 +84,7 @@ VPL/
 │   ├── animate_fft8_vem.py   # Generates cycle-by-cycle FFT execution GIF
 │   └── animate_xor_vem.py    # Generates ReLU hyperplane guard switching GIF
 ├── generated/                # Sample emitted Verilog (.v), SPICE (.cir), and plots (.png)
-├── docs/                     # Theoretical reference (paper_v13.pdf) & diagrams
+├── docs/                     # Theoretical reference (paper_v12.pdf, paper_v13.pdf) & diagrams
 ├── requirements.txt
 └── README.md
 ```
