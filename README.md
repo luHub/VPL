@@ -11,7 +11,7 @@
 Instead of separating a program counter (`PC`), instruction memory, and data registers like a traditional Von Neumann processor, **VPL models a program as a discrete-time state-space machine** defined by the 5-tuple:
 
 $$
-P = (M,\, C,\, D,\, c_0,\, x_0)
+P = (M, C, D, c_0, x_0)
 $$
 
 At every discrete execution tick $t \in \{0, 1, 2, \dots\}$, the control state vector $c_t \in \mathbb{R}^n$ (or $\mathbb{C}^n$) and data state vector $x_t \in \mathbb{R}^m$ (or $\mathbb{C}^m$) evolve via two coupled laws:
