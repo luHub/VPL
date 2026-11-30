@@ -90,6 +90,8 @@ VPL/
 │   ├── xor_vem.py            # 2-layer XOR network -> VPL IR -> Verilog & SPICE
 │   ├── animate_fft8_vem.py   # Generates cycle-by-cycle FFT execution GIF
 │   └── animate_xor_vem.py    # Generates ReLU hyperplane guard switching GIF
+├── examples/v13
+│   ├── fft8_vem.py           # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
 ├── generated/                # Sample emitted Verilog (.v), SPICE (.cir), and plots (.png)
 ├── docs/                     # Theoretical reference (paper_v12.pdf, paper_v13.pdf) & diagrams
 ├── requirements.txt
