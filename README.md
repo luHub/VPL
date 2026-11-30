@@ -68,7 +68,7 @@ pip install numpy matplotlib pillow
 
 ### 2. Run the `micrograd`-to-Silicon Compiler
 ```bash
-python examples/micrograd_vem.py
+python examples/v13/micrograd/micrograd_vem.py
 ```
 Prints the 4-stage compiler storyboard and writes `vpl_micrograd_vem.v`, `vpl_micrograd_analog.cir`, and `vpl_micrograd_comparison.png` into `generated/`.
 
