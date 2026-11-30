@@ -43,19 +43,23 @@ In VPL, parallelism requires no threads, locks, or instruction schedulers—it e
 
 ## Runnable Demos
 
-### 1. Trained `micrograd` MLP $\rightarrow$ Digital RTL & Analog Crossbar (`examples/micrograd_vem.py`)
+### 1. Trained `micrograd` MLP $\rightarrow$ Digital RTL & Analog Crossbar (`examples/v13/micrograd/micrograd_vem.py`)
 Trains a 2-layer ReLU MLP using a built-in scalar autograd engine (`karpathy/micrograd`), lowers the trained weights into VPL IR, verifies `0.000` floating-point discrepancy, and emits two physical hardware targets:
 * **Digital Verilog (`generated/vpl_micrograd_vem.v`):** 16-bit `Q8.8` fixed-point accelerator with **2-clock-cycle deterministic latency** (6 parallel MAC + ReLU guard units in Layer 1, linear projection in Layer 2) and zero program counter.
 * **Analog SPICE (`generated/vpl_micrograd_analog.cir`):** Continuous-time resistor conductance crossbar ($G_{ij} = \vert W_{ij} \vert / R_{\text{ref}}$) with op-amp virtual-ground summers and ideal diode ReLU clamps.
 
-### 2. 8-Point Radix-2 FFT (`examples/fft8_vem.py`)
+### 2. 8-Point Radix-2 FFT (`examples/v13/fft8/fft8_vem.py`)
 Lowers a Cooley-Tukey 8-point FFT into `v13`’s $P = (M, C, D, c_0, x_0)$ across 3 phasor ticks with 4 parallel $2 \times 2$ butterfly blocks per tick:
 * Matches `numpy.fft.fft` to machine precision (`~1e-16` error).
 * Automatically folds trivial twiddle rotations ($W_8^0 = 1$ and $W_8^2 = -j$) into pure wire routing and sign inversions (**0 DSP multipliers**).
 * Includes a self-checking Verilog testbench (`tb_vpl_fft8_v13`) for `iverilog`.
 
-### 3. Execution Animations (`examples/animate_fft8_vem.py` & `examples/animate_xor_vem.py`)
-Generates cycle-by-cycle GIF visualizations showing the control phasor ring $c_t$, block-diagonal operator sparsity $D = \bigoplus_k D_k$, and hyperplane guard switching $C(x_t)$.
+### 3. Unified Edge-Sensor Pipeline: FFT-8 + `micrograd` (`examples/v13/sensor_pipeline/fft8_mlp_sensor.py`)
+Algebraically fuses the 8-point FFT and a trained `micrograd` bearing-fault detector into **one single unified state vector** ($c_t \in \mathbb{R}^{10},\; x_t \in \mathbb{C}^{15}$):
+* **Zero-Copy DSP-to-AI Composition:** Executes 3 FFT ticks $\rightarrow$ 1 spectral magnitude bridge tick $\rightarrow$ 2 MLP ticks (**6 deterministic clock cycles total**) with zero CPU interrupts, zero DMA, and zero intermediate memory buffers.
+* **Bit-Exact Verification:** Matches NumPy FFT + Python `micrograd` to `~1.78e-15` error (`97.5%` fault detection accuracy across 80 vibration windows) and emits a unified Verilog module (`generated/vpl_fft_mlp_sensor_v13.v`) with a 1-bit hardware `fault_wake_irq` pin.
+
+![Unified FFT-8 + MLP Sensor Pipeline](examples/v13/sensor_pipeline/vpl_fft_mlp_sensor.png)
 
 ---
 
@@ -74,9 +78,16 @@ Prints the 4-stage compiler storyboard and writes `vpl_micrograd_vem.v`, `vpl_mi
 
 ### 3. Run & Simulate the 8-Point FFT in Verilog
 ```bash
-python examples/fft8_vem.py
+python examples/v13/fft8/fft8_vem.py
 iverilog -o generated/sim_v13.vvp generated/vpl_fft8_v13.v && vvp generated/sim_v13.vvp
 ```
+
+### 4. Run the Unified FFT-8 + `micrograd` Edge Sensor Pipeline
+```bash
+python examples/v13/sensor_pipeline/fft8_mlp_sensor.py
+```
+Prints end-to-end equivalence metrics and writes `vpl_fft_mlp_sensor_v13.v` and `vpl_fft_mlp_sensor.png` into `generated/`.
+
 
 ---
 
