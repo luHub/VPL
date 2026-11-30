@@ -101,8 +101,8 @@ VPL/
 │       ├── CHANGELOG.md
 │       ├── noGPT                   # Advances with no LLMs involved
 │       ├── references              # Papers and References
-│       ├── v0.0.1                  # Paper v12
-│       ├── v0.0.2                  # Paper v13
+│       ├── v0.0.1                  # Paper v12 (LLMs Involved)
+│       ├── v0.0.2                  # Paper v13 (LLMs Involved)
 │       └── yesGPT                  # Advances with LLMs involved
 ├── examples
 │   ├── v12
