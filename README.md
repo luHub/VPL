@@ -59,7 +59,7 @@ Algebraically fuses the 8-point FFT and a trained `micrograd` bearing-fault dete
 * **Zero-Copy DSP-to-AI Composition:** Executes 3 FFT ticks $\rightarrow$ 1 spectral magnitude bridge tick $\rightarrow$ 2 MLP ticks (**6 deterministic clock cycles total**) with zero CPU interrupts, zero DMA, and zero intermediate memory buffers.
 * **Bit-Exact Verification:** Matches NumPy FFT + Python `micrograd` to `~1.78e-15` error (`97.5%` fault detection accuracy across 80 vibration windows) and emits a unified Verilog module (`generated/vpl_fft_mlp_sensor_v13.v`) with a 1-bit hardware `fault_wake_irq` pin.
 
-![Unified FFT-8 + MLP Sensor Pipeline](examples/v13/sensor_pipeline/vpl_fft_mlp_sensor.png)
+![Unified FFT-8 + MLP Sensor Pipeline](examples/v13/sensor_pipeline/generated/vpl_fft_mlp_sensor.png) 
 
 ---
 
