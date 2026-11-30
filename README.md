@@ -84,17 +84,45 @@ iverilog -o generated/sim_v13.vvp generated/vpl_fft8_v13.v && vvp generated/sim_
 
 ```text
 VPL/
-├── examples/v12
-│   ├── micrograd_vem.py      # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
-│   ├── fft8_vem.py           # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
-│   ├── xor_vem.py            # 2-layer XOR network -> VPL IR -> Verilog & SPICE
-│   ├── animate_fft8_vem.py   # Generates cycle-by-cycle FFT execution GIF
-│   └── animate_xor_vem.py    # Generates ReLU hyperplane guard switching GIF
-├── examples/v13
-│   ├── fft8_vem.py           # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
-├── generated/                # Sample emitted Verilog (.v), SPICE (.cir), and plots (.png)
-├── docs/                     # Theoretical reference (paper_v12.pdf, paper_v13.pdf) & diagrams
-├── requirements.txt
+├── compiler                        # Compiler for VPL, on early stage
+│   ├── fft
+│   │   ├── README.md
+│   │   └── v0.0.1
+│   └── while
+│       ├── README.md
+│       ├── v0.0.1
+│       └── v0.0.2
+├── docs                            # Theoretical reference (paper_v12.pdf, paper_v13.pdf) & diagrams
+│   ├── binnacle                    # Personal Notes 
+│   │   ├── NOTES.md
+│   │   ├── ORIGINAL_README.md
+│   │   └── README.md
+│   └── paper
+│       ├── CHANGELOG.md
+│       ├── noGPT                   # Advances with no LLMs involved
+│       ├── references              # Papers and References
+│       ├── v0.0.1                  # Paper v12
+│       ├── v0.0.2                  # Paper v13
+│       └── yesGPT                  # Advances with LLMs involved
+├── examples
+│   ├── v12
+│   │   ├── fft8_vem.py             # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
+│   │   ├── micrograd_vem.py        # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
+│   │   ├── vpl_fft8_execution.gif
+│   │   ├── vpl_fft8.mp4
+│   │   ├── vpl_xor_execution.gif
+│   │   ├── vpl_xor_execution.mp4
+│   │   └── xor_vem.py              # 2-layer XOR network -> VPL IR -> Verilog & SPICE
+│   └── v13
+│       ├── ff8                     # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
+│       ├── microgrand              # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
+│       └── sensor_pipeline         # Unified 6-tick FFT-8 + micrograd motor fault detector in a single state vector
+├── generated
+│   ├── v13
+│   ├── vpl_micrograd_analog.cir
+│   ├── vpl_micrograd_comparison.png
+│   └── vpl_micrograd_vem.v
+├── LICENSE.md
 └── README.md
 ```
 
