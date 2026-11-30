@@ -60,7 +60,7 @@ Algebraically fuses the 8-point FFT and a trained `micrograd` bearing-fault dete
 * **Bit-Exact Verification:** Matches NumPy FFT + Python `micrograd` to `~1.78e-15` error (`97.5%` fault detection accuracy across 80 vibration windows) and emits a unified Verilog module (`generated/vpl_fft_mlp_sensor_v13.v`) with a 1-bit hardware `fault_wake_irq` pin.
 
 ![Unified FFT-8 + MLP Sensor Pipeline](examples/v13/sensor_pipeline/generated/vpl_fft_mlp_sensor.png)
-
+                                       examples/v13/sensor_pipeline/generated/vpl_fft_mlp_sensor.png
 ---
 
 ## Quickstart
