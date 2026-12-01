@@ -60,6 +60,13 @@ Algebraically fuses the 8-point FFT and a trained `micrograd` bearing-fault dete
 
 ![Unified FFT-8 + MLP Sensor Pipeline](examples/v13/sensor_pipeline/generated/vpl_fft_mlp_sensor.png)
                                        examples/v13/sensor_pipeline/generated/vpl_fft_mlp_sensor.png
+
+### 4. Algebraic Space–Time Folding (`examples/v13/fft8_folding/fft8_folding_v13.py`)
+Compiles one 8-point FFT IR into three distinct Verilog hardware architectures by varying a single folding knob—trading silicon area ("space") for clock cycles ("time") with `~1e-16` accuracy:
+* **Unrolled (`vpl_fft8_1cycle.v`):** 12 parallel butterfly units completing in **1 clock cycle** (maximum throughput).
+* **Stage-Folded (`vpl_fft8_3cycle.v`):** 4 parallel butterfly units reused across **3 clock cycles** (balanced FPGA).
+* **Serial Folded (`vpl_fft8_12cycle.v`):** 1 multiplexed butterfly ALU running over **12 clock cycles** (area-minimal ASIC).
+
 ---
 
 ## Quickstart
