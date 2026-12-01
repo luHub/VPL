@@ -126,12 +126,8 @@ VPL/
 │   └── v13
 │       ├── ff8                     # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
 │       ├── microgrand              # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
-│       └── sensor_pipeline         # Unified 6-tick FFT-8 + micrograd motor fault detector in a single state vector
-├── generated
-│   ├── v13
-│   ├── vpl_micrograd_analog.cir
-│   ├── vpl_micrograd_comparison.png
-│   └── vpl_micrograd_vem.v
+│       ├─── sensor_pipeline        # Unified 6-tick FFT-8 + micrograd motor fault detector in a single state vector
+│       └─── fft8_folding           # Space–Time Folding demo for FFT 
 ├── LICENSE.md
 └── README.md
 ```
