@@ -2,8 +2,7 @@
 
 **An experimental state-space compiler IR that lowers neural networks (`micrograd`) and DSP kernels (FFTs) directly into deterministic Verilog RTL and continuous-time analog SPICE netlists.**
 
-![VPL micrograd Decision Boundary & Hyperplane Guards](generated/vpl_micrograd_comparison.png)
-
+![VPL micrograd Decision Boundary & Hyperplane Guards](examples/v13/micrograd/generated/vpl_micrograd_comparison.png)
 ---
 
 ## Core Idea & Mathematical Model (`paper_v13`)
