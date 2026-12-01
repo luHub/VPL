@@ -1,9 +1,13 @@
 # This are notes, ideas, failed attempts, and maybe good ones
 
 
-- The Original README depicts the ideas behind VPL around 2025
+- The ORIGINAL_README depicts the ideas behind VPL around 2025
+- The NOTES are not polished, contain typos. 
 
+## The polished notes, please read these ones
 
-## References
+- ORIGINAL_NOTES_SFW.md
+- NOTES_SFW.md
+
 
 
