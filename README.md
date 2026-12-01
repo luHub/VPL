@@ -67,6 +67,12 @@ Compiles one 8-point FFT IR into three distinct Verilog hardware architectures b
 * **Stage-Folded (`vpl_fft8_3cycle.v`):** 4 parallel butterfly units reused across **3 clock cycles** (balanced FPGA).
 * **Serial Folded (`vpl_fft8_12cycle.v`):** 1 multiplexed butterfly ALU running over **12 clock cycles** (area-minimal ASIC).
 
+### 5. 2-Qubit Quantum Fourier Transform (`examples/v13/quantum_qft/qft4_qasm_v13.py`)
+Lowers a 4-point unitary Quantum Fourier Transform ($U_{\text{QFT}}^\dagger U_{\text{QFT}} = I$) into 4 sequential phasor ticks (`H(q1) -> CP(pi/2) -> H(q0) -> SWAP`) under `v13`'s $P = (M, C, D, c_0, x_0)$:
+* **Unitary Equivalence:** Preserves state norm ($\Vert\psi_{\text{out}}\Vert_2 = 1.000000$) and matches exact QFT to `~1.14e-16` error.
+* **Quantum + Classical Emission:** Emits standard **OpenQASM 3.0** (`generated/vpl_qft4_v13.qasm`) alongside a 4-cycle `Q8.8` **Verilog** state-vector accelerator (`generated/vpl_qft4_v13.v`) from the exact same IR.
+
+
 ---
 
 ## Quickstart
@@ -134,7 +140,8 @@ VPL/
 │       ├── ff8                     # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
 │       ├── microgrand              # Trained MLP -> VPL IR -> Q8.8 Verilog & Analog SPICE
 │       ├─── sensor_pipeline        # Unified 6-tick FFT-8 + micrograd motor fault detector in a single state vector
-│       └─── fft8_folding           # Space–Time Folding demo for FFT 
+│       ├─── fft8_folding           # Space–Time Folding demo for FFT 
+│       └─── quantum_qft            # 2-Qubit Quantum Fourier Transform
 ├── LICENSE.md
 └── README.md
 ```
