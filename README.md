@@ -71,6 +71,9 @@ Lowers a 4-point unitary Quantum Fourier Transform ($U_{\text{QFT}}^\dagger U_{\
 * **Unitary Equivalence:** Preserves state norm ($\Vert\psi_{\text{out}}\Vert_2 = 1.000000$) and matches exact QFT to `~1.14e-16` error.
 * **Quantum + Classical Emission:** Emits standard **OpenQASM 3.0** (`generated/vpl_qft4_v13.qasm`) alongside a 4-cycle `Q8.8` **Verilog** state-vector accelerator (`generated/vpl_qft4_v13.v`) from the exact same IR.
 
+### 6. Python AST Compiler Frontend (`compiler/v13/python_ast_v13.py`)
+A dependency-free proof-of-concept `@vpl_kernel` decorator that parses standard Python functions (`while` loops, `if/else` conditionals, and assignments) via Python's built-in `ast` module and lowers them directly into $P = (M, C, D, c_0, x_0)$ and synthesizable **Verilog RTL** (`generated/vpl_gcd_euclid_v13.v`). See [`compiler/v13/README.md`](compiler/v13/README.md) for details.
+
 
 ---
 
@@ -99,6 +102,17 @@ python examples/v13/sensor_pipeline/fft8_mlp_sensor.py
 ```
 Prints end-to-end equivalence metrics and writes `vpl_fft_mlp_sensor_v13.v` and `vpl_fft_mlp_sensor.png` into `generated/`.
 
+### 5. Run the Time-Space FFT folding 
+```bash
+python examples/v13/fft8_folding/fft8_folding_v13.py
+```
+
+### 6. Run the `@vpl_kernel` Python AST Compiler PoC
+```bash
+python compiler/v13/python_ast_v13.py
+```
+Compiles `gcd_euclid(a, b)` into a 9-node state-space machine, verifies `gcd(48, 18) = 6` in 15 ticks, and emits `generated/vpl_gcd_euclid_v13.v`.
+
 
 ---
 
@@ -110,10 +124,14 @@ VPL/
 │   ├── fft
 │   │   ├── README.md
 │   │   └── v0.0.1
-│   └── while
-│       ├── README.md
-│       ├── v0.0.1
-│       └── v0.0.2
+│   ├─── while
+│   │     ├── README.md
+│   │     ├── v0.0.1
+│   │     └── v0.0.2
+│   └──── v13
+│         ├── README.md
+│         └── python_ast_v13.py     # PoC Compiler for paper_v13
+│ 
 ├── docs                            # Theoretical reference (paper_v12.pdf, paper_v13.pdf) & diagrams
 │   ├── binnacle                    # Personal Notes 
 │   │   ├── NOTES.md
