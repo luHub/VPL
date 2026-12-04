@@ -1,86 +1,109 @@
-# VPL Spatial Computer: Self-Modeling Multi-FPGA Non-Von Neumann Architecture
+# VPL Spatial Computer — Living Multi-FPGA Swarm & 80,000N Phasor Cortex
 
-An experimental, bio-inspired **Non-Von Neumann Spatial Computer** built on top of the [VPL (Vectorial Programming Language)](https://github.com) state-space formalism $P = (M, C, D, c_0, x_0)$.
-
-Instead of fetching instructions sequentially from memory over a Program Counter (PC), this architecture compiles signal processing, control laws, associative memory, and neural networks directly into **counter-less physical circuits** synchronized by complex-plane **phasor clocks** ($\phi_{t+1} = e^{j 2\pi / N}\phi_t$)—and **dynamically rewires its own silicon** in milliseconds via a learned Neural Communicator.
+A real-time, self-organizing **Vector-Phasor Logic (VPL) Spatial Computer** simulator and hardware RTL blueprint. Driven by a complex Master Phasor Clock (\(\phi_{t+1} = e^{j 2\pi / 16}\phi_t\)), the system unifies **80,000 phase-folded neurons**, **multi-hop symbolic rule inference**, **multimodal Text + Audio + Video concept binding**, **autonomous REM dream consolidation**, **calligraphic ideogram writing**, and **Darwinian Swarm mitosis** across multi-node UDP clusters.
 
 ---
 
-## Core Architectural Philosophy
+## Core Architecture
 
-Traditional computers (Von Neumann CPUs/GPUs) keep hardware fixed and shuttle instructions and data through memory hierarchies. **VPL Spatial Computer** flips this paradigm:
+1. **Hub-and-Star Multi-FPGA Topology (`hub_router.py`)**
+   * **Master Phasor Clock (`16` sub-ticks/cycle):** Synchronizes weight commits on phase zero-crossing (x₀) and drives a living harmonic **VPL Communication Glyph** on the HDMI HUD.
+   * **Worker 1 (`80,000N` Rank-128 Reasoning Cortex):** Low-rank factorized recurrence (\(U \cdot (V \cdot h)\), rank `128`) across 4 phase-folded layers (`320,000` virtual states) with a persistent **Working-Memory Scratchpad (`WM`)** and 2-branch internal mental rollout simulator.
+   * **Worker 2 (Meta-Hebbian Learner):** Computes bounded Hebbian plasticity updates on x₀ zero-crossings and stages them into double-buffered Shadow Weights.
+   * **Worker 3 (Rolling DFX Reprogrammer):** Dynamically hot-swaps hardware personas (`VOICE_FORMANT`, `ADAPTIVE_DENOISE`, `PHASOR_SYNTH`) without halting the real-time clock.
+   * **Kalman State Observer & 512-Slot Associative BRAM:** Tracks surprise residual (\(e_t\)), triggers structural neurogenesis, and stores up to `512` orthogonal sensory/symbolic prototypes.
 
-1. **Zero Instruction Overhead:** Execution is governed by static wiring topology ($M$), piecewise-linear hyperplane guards ($C(x_t)$), and parallel block-diagonal datapaths ($D = \bigoplus_k D_k$).
-2. **Morphing Silicon (Rolling Adaptation):** A central **Neural Communicator Hub** monitors environmental surprise and hot-swaps pre-compiled VPL bitstreams into worker FPGAs via ICAP or Slave SPI without dropping real-time I/O.
-3. **Two-Speed Biological Plasticity:**
-   * **Fast Learning ($\mu\text{s}$):** An **Actor $\leftrightarrow$ Learner** FPGA feedback loop continuously updates shadow weights ($\Delta W$) in real time.
-   * **Structural Rewiring ($\text{ms}$):** The Hub Router flashes entirely new circuit topologies (`M, C, D`) into a rolling adaptive FPGA slot when regime shifts exceed local weight capacity.
-4. **Control-Theoretic Self-Modeling:** A dedicated **State Observer FPGA** (Kalman/Luenberger) estimates both external world states and internal proprioceptive telemetry ($x_{\text{self}}$: die temperature, voltage rails, prediction residuals), quantifying "surprise" ($e_t = y_t - \hat{y}_t$) to drive autonomous agency.
+2. **Multimodal Sensory & Symbolic Engine**
+   * **Live Audio & Harmonic Lexicoms (`voice_synth.py`, `main.py`):** Captures 8-band microphone FFTs and speaks named or custom 3-note state lexicoms.
+   * **Spatial Vision Socket (`vision_io.py`):** Splits webcam motion into 8 spatial channels (`V0`–`V7`) with live inferred text overlays rendered directly onto the video feed.
+   * **Unified Text + Audio + Video Binder (`vpl_binder.py`):** Binds camera gestures and acoustic signatures to symbolic words (`BIND <WORD>`) so seeing a gesture triggers multi-hop text rule inference.
+   * **Text, PDF, Web & Python Grammar Forager (`vpl_text_io.py`, `vpl_desktop_reader.py`):** Reads clipboard text, local `.txt`/`.md`/`.pdf` documents, live web pages (`FETCH` / `DEEP`), and `.py` source files (`LEARN_CODE`) to extract `X -> Y` rules automatically.
+   * **Autonomous Curiosity Loop:** Detects unexplored leaf concepts in `rule_graph` during idle intervals and fetches relevant Wikipedia articles automatically.
 
----
-
-## System Organs & Hardware Topology
-
-The computer is organized into specialized hardware organs connected over a standardized **64-bit VPL Latent Socket ABI**:
-
-| Organ | Biological Parallel | Hardware Role & VPL Mechanism |
-| :--- | :--- | :--- |
-| **Analog SPICE Front-End** | Retina & Cochlea | Continuous-time resistor crossbars ($G_{ij} = \lvert W_{ij} \rvert / R_{\text{ref}}$) and diode ReLU clamps filtering raw signals pre-ADC. |
-| **Hub FPGA (Static Shell)** | Thalamus & Brainstem | Houses the **Global Gating MLP** $C(x_t)$, **Master Phasor Clock**, **Observability Surprise Gate**, **State Handover Buffer ($x_0$)**, and **Constant-Time Crypto (NTT/ChaCha20)**. |
-| **Worker FPGA 1 (Actor)** | Sensory / Motor Cortex | Runs active VPL DSP + neural inference (`M, C, D`) with mutable Shadow Weight Banks. |
-| **Worker FPGA 2 (Learner)** | Synaptic Plasticity Engine | Executes VPL backward passes / Hebbian updates ($\Delta W$) and streams weight deltas back to Worker 1. |
-| **Worker FPGA 3 (Rolling Slot)** | Behavioral Mode Switcher | Hot-swappable silicon partition reflashed on the fly (e.g., noise suppression, terrain gait, wavelet zoom, or Mamba/SSM blocks). |
-| **BRAM Memory Fabric FPGA** | Hippocampus | Phasor-indexed circular ring buffers (short-term temporal windows) and hyperplane associative key-value lookup (long-term recall). |
-| **State Observer & MPC FPGAs** | Insular & Prefrontal Cortex | Kalman state estimation ($\hat{x}_t$), surprise detection ($e_t$), and fast-forward Model Predictive Control (MPC) horizon rollouts. |
-| **Zero-Lag I/O Peripherals** | Senses & Actuators | PS/2 / Key-Matrix scanner, I2S microphone array & speaker DAC, MIPI camera, PWM motor actuators, and "racing-the-beam" HDMI HUD. |
+3. **Sleep, Calligraphy & Evolutionary Swarm**
+   * **Autonomous REM Dreaming (`dream_engine.py`):** During quiet periods (or `[D]`), replays stored memories through the cortex, prunes weak synapses, and compresses knowledge into non-volatile **QSPI Flash** (`.npz` + human-readable `_rules.json`).
+   * **Calligraphic Ink Scroll & Journal (`vpl_writer.py`):** Draws phase-modulated vector ideograms onto the HUD scroll and logs every cognitive event to `vpl_journal_node*.md`.
+   * **Multi-Node Swarm & Darwinian Mitosis (`vpl_swarm.py`, `vpl_mitosis.py`):** Phase-locks multiple nodes over UDP (`127.0.0.1:50501..50508`), shares memories and rules, spawns mutated `Gen N+1` children (`[G]` / `MITOSIS`), and promotes superior genomes across the Swarm.
 
 ---
 
-## Real-Time Reflex Cascade (What Happens When You Say "Hello")
+## Quick Start
 
-Unlike cloud voice assistants that buffer audio and wait for server round-trips, the VPL Spatial Computer responds in a continuous, sub-millisecond physical cascade:
+### 1. Install Dependencies
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install numpy matplotlib opencv-python sounddevice pypdf
+```
+*(Optional on Linux for clipboard & PDF support: `sudo apt install xclip poppler-utils`)*
 
-1. **Phase 1 — Microsecond Wake-Up & Orienting ($< 1\text{ ms}$):**
-   * Sound waves cross the Analog Front-End threshold ($\gamma_i = 1$), waking the Hub Router.
-   * The State Observer's surprise residual ($e_t$) spikes on the zero-lag HDMI HUD while servo actuators orient toward the sound source.
-2. **Phase 2 — Echo & Attention Adaptation ($1\text{–}10\text{ ms}$):**
-   * Worker 1 extracts vocal pitch and formants via a multiplier-less VPL FFT.
-   * The Phasor Oscillator emits a soft harmonic confirmation chime via the I2S speaker. If background noise is high, the Hub initiates a ~15 ms bitstream hot-swap on Worker 3 to load an adaptive noise filter.
-3. **Phase 3 — Memory Recall or Curiosity Reflex ($10\text{–}50\text{ ms}$):**
-   * **Recognized Pattern:** The BRAM Memory Fabric matches the latent voiceprint and triggers a learned greeting, visual glyph, or Mamba/SSM spoken response.
-   * **Unfamiliar Pattern:** High surprise triggers Learner plasticity mode—emitting a rising two-tone questioning chime and prompting you on the HDMI HUD to ground the new pattern via keyboard reinforcement.
+### 2. Launch Swarm Node 1
+```bash
+python -m spatial_computer.sim.main --node 1
+```
 
----
-
-## Hardware Bill of Materials (BOM) Options
-
-### Tier 1: Pure Non-Von Neumann Open-Source Cluster (~€175–€210)
-*Zero CPUs anywhere on the board; 100% open-source toolchain (`Yosys` + `nextpnr`).*
-* **1× Sipeed Tang Nano 20K (GW2AR-18):** Hub Router + BRAM Memory Fabric + Zero-Lag HDMI HUD + I2S Audio DAC (~€40–€50)
-* **3× Sipeed Tang Nano 20K:** Reprogrammable Worker Cortex Nodes flashed over 4-wire Slave SPI in ~15 ms (~€90–€120)
-* **Peripherals:** PS/2 Keyboard Adapter + INMP441 I2S MEMS Microphone + Dupont interconnects (~€35)
-
-### Tier 2: Multimodal + Mamba/SSM Language Hybrid (~€465–€510)
-*Adds 4 GB DDR4 for quantized Mamba/RWKV state-space language blocks, MIPI vision, and sub-3 ms DFX partial reconfiguration.*
-* **1× AMD Kria KV260 Vision AI Starter Kit** + 12V 3A PSU (~€300)
-* **3× Sipeed Tang Nano 20K** external Pmod worker nodes (~€105)
-* **Digilent Pmod I2S2** audio interface + **IMX219 MIPI Camera** + Analog SPICE breadboard front-end (~€75)
+### 3. Launch Additional Swarm Nodes (Optional)
+Open a second terminal (or press **`G`** inside Node 1's HUD) to spawn a `GEN-2` child node:
+```bash
+python -m spatial_computer.sim.main --node 2
+```
 
 ---
 
-## Repository & Simulator Roadmap
+## HUD Keyboard Hotkeys (Focus the Matplotlib HUD Window)
 
-Before flashing physical FPGA hardware, the architecture is validated in three stages:
-
-* [ ] **Stage 1 — Interactive Python Behavioral Simulator (`vpl_spatial_sim/`):**
-  Cycle-accurate emulation using your laptop's real microphone, keyboard, speakers, and screen. Models `M, C, D` state evolution, Kalman Observer surprise ($e_t$), Actor $\leftrightarrow$ Learner $\Delta W$ updates, and 15 ms Worker 3 bitstream flashing.
-* [ ] **Stage 2 — Synthesizable Verilog RTL & Verilator Emulation:**
-  Counter-less Verilog for the Hub Star Router, serialized 64-bit VPL Latent Socket, Master Phasor Clock, Slave SPI Bitstream Programmer, and virtual HDMI scanline generator.
-* [ ] **Stage 3 — Physical Multi-FPGA Bring-Up:**
-  Incremental hardware deployment starting with Hub + HDMI + Keyboard + 1 Worker, scaling to the full 3-Worker self-modeling cluster.
+| Key | Action |
+| :--- | :--- |
+| **`SPACE`** | Reinforce & ground current sensory/text state into BRAM + Working Memory |
+| **`N`** | Manual Structural Neurogenesis (**`+4,000` neurons** up to `80,000N`) |
+| **`G`** | **Darwinian Mitosis** — clone, mutate, and spawn a `Gen N+1` child Swarm node |
+| **`D`** | Force an immediate **REM Dream Consolidation** cycle |
+| **`1` / `2` / `3`** | Hot-swap Worker 3 persona (`VOICE_FORMANT` / `ADAPTIVE_DENOISE` / `PHASOR_SYNTH`) |
+| **`A`** | Toggle autonomous Hebbian & structural self-adaptation (`ON` / `OFF`) |
+| **`C`** | Recalibrate ambient microphone and camera noise floor |
+| **`M`** | Mute / unmute audio lexicom speech |
+| **`H`** | Inject a synthetic `"HELLO"` sensory burst |
+| **`X`** | Erase non-volatile QSPI Flash, BRAM keys, and learned rules |
+| **`Q` / `ESC`** | Save checkpoint and exit cleanly |
 
 ---
 
-## References
-* Base Compiler & State-Space IR: [luHub/VPL](https://github.com)
+## CLI Commands (Type in Terminal & Press `Enter`)
+
+| Command | Description |
+| :--- | :--- |
+| **`A -> B`** | Teach a symbolic inference rule (e.g., `STORM -> DANGER`), auto-synced across Swarm |
+| **`<QUERY>`** | Query a concept (e.g., `STORM`) to trigger multi-hop inference (`A => B => C`) |
+| **`BIND <WORD>`** | Bind live webcam gesture / audio state to `<WORD>` for cross-modal recognition |
+| **`FETCH <url>`** | Read up to `50` clean `<p>` prose sentences from a webpage & auto-extract rules |
+| **`DEEP <url>`** | Deep-read up to `120` sentences from an article at high speed (`0.25s` pace) |
+| **`READ <file>`** | Stream up to `50` sentences from a local `.pdf`, `.txt`, `.md`, or `.py` file |
+| **`LEARN_CODE <file.py>`** | Parse a Python file and extract class, inheritance, function, & import grammar rules |
+| **`CURIOSITY`** / **`CURIOSITY OFF`** | Trigger or pause the autonomous Wikipedia curiosity loop |
+| **`RULES`** | Print all learned rules in the live knowledge graph |
+| **`SAVE`** | Immediately flush weights, BRAM keys, and rules to `.npz` Flash & `_rules.json` |
+| **`MITOSIS`** | Trigger evolutionary mitosis (`Gen N+1`) directly from the terminal |
+
+---
+
+## Project Structure
+
+```text
+spatial_computer/
+├── sim/
+│   ├── main.py                 # Real-time 16-tick master loop & multimodal orchestrator
+│   ├── hub_router.py           # 80,000N rank-128 cortex, Working Memory, Kalman & BRAM
+│   ├── hud_display.py          # Zero-lag Matplotlib HDMI HUD & Calligraphic Ink Scroll
+│   ├── vision_io.py            # 8-zone webcam motion intake & multimodal text overlay
+│   ├── voice_synth.py          # VPL harmonic formant & state-vector lexicom synthesizer
+│   ├── vpl_text_io.py          # Non-blocking CLI/inbox reader & multi-hop inference engine
+│   ├── vpl_desktop_reader.py   # Clipboard, PDF, Web, Python grammar, & Curiosity forager
+│   ├── vpl_binder.py           # Cross-modal Text <-> Audio <-> Video concept binder
+│   ├── vpl_mitosis.py          # Darwinian fitness evaluator, mitosis & genome promotion
+│   ├── vpl_swarm.py            # Multi-node UDP Kuramoto phase-locking & rule/memory mesh
+│   ├── dream_engine.py         # Idle REM memory replay & synaptic pruning
+│   ├── flash_storage.py        # Non-volatile QSPI Flash (.npz) & JSON rule persistence
+│   └── vpl_writer.py           # Calligraphic ideogram generator & Markdown journaler
+└── rtl/                        # Hardware Verilog modules for FPGA synthesis
+```
 
