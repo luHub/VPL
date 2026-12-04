@@ -3,6 +3,7 @@
 *.log
 *.aux
 .vem
-
+*.json
+*.npz
 
 
