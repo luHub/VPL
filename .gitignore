@@ -5,5 +5,5 @@
 .vem
 *.json
 *.npz
-
+*.pyc
 
