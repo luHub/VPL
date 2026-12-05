@@ -13,6 +13,9 @@ from .vpl_text_io import VPLTextReader
 from .vpl_mitosis import VPLMitosisEngine
 from .vpl_desktop_reader import VPLDesktopWebReader
 from .vpl_binder import VPLConceptBinder
+from .vpl_rule_feedback import VPLRuleFeedbackEngine
+from .vpl_code_forge import Worker3CodeForge
+from .vpl_robotics_sim import VPLRoboticsEmbodiment
 
 try:
     import sounddevice as sd
@@ -27,15 +30,16 @@ NAMED_LEXICOMS = {
     "PATTERN_4": "SYSTEM_OK",
 }
 
-
 class AudioReflexIO:
-    """VPL Phasor Lexicom Synthesizer & Spatial Gesture Synth."""
-    def __init__(self, use_mic: bool = True):
+    """Stereo VPL Formant Lexicom Synthesizer with Emergent Proto-Word Concept Binding."""
+    def __init__(self, use_mic: bool = True, node_id: int = 1):
+        self.node_id = node_id
         self.latest_bands = np.zeros(8)
         self.noise_floor = np.full(8, 0.08, dtype=float)
         self.calib_blocks = 40
         self.stream = None
         self.scale_hz = np.array([261.6, 311.1, 349.2, 392.0, 466.2, 523.3, 622.3, 784.0])
+        self.last_coined_word: str = ""
         if use_mic and HAS_AUDIO:
             try:
                 self.stream = sd.InputStream(
@@ -62,25 +66,62 @@ class AudioReflexIO:
         clean_bands = np.maximum(0.0, raw_bands - self.noise_floor) * 3.0
         self.latest_bands = np.clip(clean_bands, 0.0, 1.5)
 
-    def speak_word(self, word_key: str, mastery: float = 1.0):
-        """Plays a named semantic VPL phasor lexicom."""
+    def speak_word(self, word_key: str, mastery: float = 1.0, surprise: float = 0.0):
+        """Plays a named 3-formant stereo VPL vocal lexicom."""
         if not HAS_AUDIO:
             return
-        wave = synthesize_word(word_key, mastery=mastery, sr=16000)
+        wave = synthesize_word(
+            word_key,
+            mastery=mastery,
+            sr=16000,
+            node_id=self.node_id,
+            surprise=surprise,
+        )
         try:
             sd.play(wave, samplerate=16000, blocking=False)
         except Exception:
             pass
 
-    def speak_state_lexicom(self, state_vec: np.ndarray, mastery: float = 1.0):
-        """Plays a custom 3-note lexicom generated directly from an 8D VPL state vector."""
-        if not HAS_AUDIO:
-            return
-        wave = synthesize_state_lexicom(state_vec, mastery=mastery, sr=16000)
-        try:
-            sd.play(wave, samplerate=16000, blocking=False)
-        except Exception:
-            pass
+    def speak_state_lexicom(
+        self,
+        state_vec: np.ndarray,
+        mastery: float = 1.0,
+        surprise: float = 0.0,
+        chain_depth: int = 1,
+        concept_label: str = "",
+        binder=None,
+        text_reader=None,
+    ) -> str:
+        """Speaks an emergent CV proto-word and binds it back to its concept in binder & rule_graph."""
+        wave, spoken_word = synthesize_state_lexicom(
+            state_vec,
+            mastery=mastery,
+            sr=16000,
+            node_id=self.node_id,
+            surprise=surprise,
+            chain_depth=chain_depth,
+            return_word=True,
+        )
+        self.last_coined_word = spoken_word
+
+        if HAS_AUDIO:
+            try:
+                sd.play(wave, samplerate=16000, blocking=False)
+            except Exception:
+                pass
+
+        clean_concept = concept_label.strip().upper()
+        if clean_concept and binder is not None:
+            binder.bind(spoken_word, state_vec)
+            binder.set_video_caption(f"VOICE '{spoken_word}' -> {clean_concept[:22]}", ttl=55)
+
+        if clean_concept and text_reader is not None and spoken_word != clean_concept:
+            with text_reader.lock:
+                if spoken_word not in text_reader.rule_graph:
+                    text_reader.rule_graph[spoken_word] = clean_concept
+                    print(f"[VPL NODE {self.node_id} LEXICON] Coined '{spoken_word}' -> {clean_concept}")
+
+        return spoken_word
 
     def speak_phasor_chord(self, sensor_vec: np.ndarray, mode: str = "SYNTH", duration: float = 0.12):
         if not HAS_AUDIO:
@@ -89,12 +130,14 @@ class AudioReflexIO:
         base_f = self.scale_hz[dom_idx]
         t = np.linspace(0, duration, int(16000 * duration), endpoint=False)
         env = np.sin(np.pi * t / duration)
-        wave = (
+        mono = 0.12 * (
             np.sin(2 * np.pi * base_f * t)
             + 0.35 * np.sin(2 * np.pi * (base_f * 2.0) * t)
         ) * env
+        gain_l, gain_r = (0.85, 0.40) if self.node_id == 1 else (0.40, 0.85)
+        stereo = np.stack([gain_l * mono, gain_r * mono], axis=-1).astype(np.float32)
         try:
-            sd.play((0.12 * wave).astype(np.float32), samplerate=16000, blocking=False)
+            sd.play(stereo, samplerate=16000, blocking=False)
         except Exception:
             pass
 
@@ -107,7 +150,7 @@ class AudioReflexIO:
                 pass
 def main():
     parser = argparse.ArgumentParser(description="VPL Spatial Computer Simulator")
-    parser.add_argument("--node", type=int, default=1, choices=[1, 2], help="Swarm Node ID (1 or 2)")
+    parser.add_argument("--node", type=int, default=1, choices=[1, 2, 3], help="Swarm Node ID (1, 2, or 3)")
     parser.add_argument("--gen", type=int, default=1, help="Evolutionary Generation number")
     parser.add_argument("--child", action="store_true", help="Spawned Swarm child (skips hardware camera)")
     parser.add_argument("--headless", action="store_true", help="Run without GUI/camera windows")
@@ -124,17 +167,21 @@ def main():
     text_reader = VPLTextReader(node_id=swarm.node_id)
     desktop_reader = VPLDesktopWebReader(text_reader, watch_clipboard=(swarm.node_id == 1 and not args.child))
     binder = VPLConceptBinder()
+    rule_feedback = VPLRuleFeedbackEngine(cooldown_sec=3.0)
+    code_forge = Worker3CodeForge(node_id=swarm.node_id)
     mitosis = VPLMitosisEngine(generation=args.gen)
-    vocal_mastery = flash.load_checkpoint(hub, text_reader=text_reader)
+    vocal_mastery, saved_gen = flash.load_checkpoint(hub, text_reader=text_reader)
+    mitosis.generation = max(args.gen, saved_gen)
 
     print(
         f"[VPL NODE {swarm.node_id} | GEN-{mitosis.generation}] "
-        "Commands: 'BIND <WORD>', 'A -> B', 'LEARN_CODE <file.py>', 'DEEP <url>', 'RULES', 'SAVE', 'MITOSIS'"
+        "Commands: 'CODE <TOPIC>', 'RUN <TOPIC>', 'BIND <WORD>', 'A -> B', 'DEEP <url>', 'RULES', 'MITOSIS'"
     )
 
     use_hw_sensors = (not args.headless) and (not args.child) and (swarm.node_id == 1)
-    audio = AudioReflexIO(use_mic=use_hw_sensors)
+    audio = AudioReflexIO(use_mic=use_hw_sensors, node_id=swarm.node_id)
     cam = CameraVisionIO() if use_hw_sensors else None
+    robot_body = VPLRoboticsEmbodiment(code_forge=code_forge) if (swarm.node_id == 3 and not args.headless) else None
     hud = (
         None
         if args.headless
@@ -148,6 +195,7 @@ def main():
     last_gesture_infer_tick = -300
     muted = False
     was_reprogramming = False
+    was_dreaming = False
     status = None
     latest_hw_vec = np.zeros(8)
     steps = 120 if args.headless else 10**9
@@ -157,6 +205,10 @@ def main():
             reinforce = False
             grew_now = False
             mitosis_now = False
+            code_event_glyph = None
+            newly_learned_rule = None
+            chain_depth = 1
+
             if hud:
                 key = hud.pop_key()
                 if key in ("q", "escape"):
@@ -170,14 +222,15 @@ def main():
                         cam.calib_frames = 30
                     hub.last_event = "RECALIBRATING AMBIENT NOISE FLOOR..."
                 elif key == "x":
-                    vocal_mastery = flash.erase_flash(hub, text_reader=text_reader)
+                    vocal_mastery, mitosis.generation = flash.erase_flash(hub, text_reader=text_reader)
                 elif key == "d":
                     dreamer.quiet_ticks = dreamer.idle_threshold_ticks
                     dreamer.is_dreaming = True
                     hub.last_event = "ENTERING FORCED REM DREAM CYCLE..."
                 elif key == "g":
                     target_child = 2 if swarm.node_id == 1 else 1
-                    mitosis.spawn_mutated_child(hub, vocal_mastery, text_reader=text_reader, target_node=target_child)
+                    next_g = mitosis.spawn_mutated_child(hub, vocal_mastery, text_reader=text_reader, target_node=target_child)
+                    mitosis.generation = max(mitosis.generation, next_g)
                     mitosis_now = True
                 elif key == "n":
                     if hub.worker1.grow_neurons(count=4000):
@@ -197,9 +250,16 @@ def main():
                     hub.request_worker3_swap("ADAPTIVE_DENOISE")
                 elif key == "3":
                     hub.request_worker3_swap("PHASOR_SYNTH")
+                elif key == "4":
+                    hub.request_worker3_swap("CODE_FORGE")
+                    probe_vec = status["w1_out"] if status is not None else np.ones(8)
+                    ok, msg, code_rule = code_forge.synthesize_execute_and_learn("HARMONIC_PROBE", probe_vec, text_reader=text_reader)
+                    hub.last_event = msg
+                    newly_learned_rule = code_rule
+                    code_event_glyph = ("CODE_OK", "#3fb950") if ok else ("CODE_DROP", "#f85149")
+                    print(f"[WORKER 3 CODE FORGE] {msg}")
                 elif key == "a":
                     hub.auto_adapt = not hub.auto_adapt
-
             # 1. Local sensory intake (Mic + Vision + Live Text/Clipboard/Web Reader)
             is_self_speaking = (hub.clock.tick_count - last_chime_tick) < 180
             if hello_countdown > 0:
@@ -214,16 +274,38 @@ def main():
             latest_hw_vec = np.maximum(audio_vec, vis_bands)
 
             text_vec, raw_read, inferred_txt = text_reader.step_text_intake()
-            newly_learned_rule = None
             web_or_file_event = None
+            ran_skill_vec = None
+            active_concept_hint = ""
 
             if raw_read:
                 upper_read = raw_read.strip().upper()
+                active_concept_hint = upper_read.split("->")[-1].strip()[:24]
                 if upper_read in ("SAVE", "SAVE RULES"):
-                    flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader)
-                    hub.last_event = f"SAVED {len(text_reader.rule_graph)} RULES TO FLASH & JSON"
+                    flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader, generation=mitosis.generation)
+                    hub.last_event = f"SAVED GEN-{mitosis.generation} & {len(text_reader.rule_graph)} RULES TO FLASH"
                     binder.set_video_caption(hub.last_event, ttl=45)
-                    print(f"[VPL NODE {swarm.node_id}] Saved {len(text_reader.rule_graph)} rules -> {flash.rules_json_path}")
+                    print(f"[VPL NODE {swarm.node_id}] Saved GEN-{mitosis.generation} & {len(text_reader.rule_graph)} rules -> {flash.rules_json_path}")
+                elif upper_read.startswith("CODE "):
+                    topic_name = upper_read[5:].strip()
+                    hub.request_worker3_swap("CODE_FORGE")
+                    seed_vec = latest_hw_vec if float(np.linalg.norm(latest_hw_vec)) > 0.1 else (status["w1_out"] if status is not None else np.ones(8))
+                    ok, msg, code_rule = code_forge.synthesize_execute_and_learn(topic_name, seed_vec, text_reader=text_reader)
+                    hub.last_event = msg
+                    binder.set_video_caption(msg, ttl=60)
+                    newly_learned_rule = code_rule
+                    code_event_glyph = ("CODE_OK", "#3fb950") if ok else ("CODE_DROP", "#f85149")
+                    print(f"[WORKER 3 CODE FORGE] {msg}")
+                elif upper_read.startswith("RUN "):
+                    topic_name = upper_read[4:].strip()
+                    seed_vec = latest_hw_vec if float(np.linalg.norm(latest_hw_vec)) > 0.1 else (status["w1_out"] if status is not None else np.ones(8))
+                    ok, msg, res_dict = code_forge.invoke_skill(topic_name, seed_vec)
+                    hub.last_event = msg
+                    binder.set_video_caption(msg, ttl=55)
+                    if ok and res_dict and "output" in res_dict:
+                        ran_skill_vec = np.clip(np.array(res_dict["output"][:8], dtype=float), 0.0, 1.5)
+                        code_event_glyph = ("CODE_RUN", "#79c0ff")
+                    print(f"[WORKER 3 RUN] {msg}")
                 elif upper_read.startswith("BIND "):
                     bind_word = upper_read[5:].strip()
                     target_vec = latest_hw_vec if float(np.linalg.norm(latest_hw_vec)) > 0.20 else text_reader.encode_text_to_vector(bind_word)
@@ -239,7 +321,8 @@ def main():
                         print(f"[VPL NODE {swarm.node_id} FORAGER] {cmd_status}")
                     elif upper_read in ("MITOSIS", "EVOLVE", "SPAWN"):
                         target_child = 2 if swarm.node_id == 1 else 1
-                        mitosis.spawn_mutated_child(hub, vocal_mastery, text_reader=text_reader, target_node=target_child)
+                        next_g = mitosis.spawn_mutated_child(hub, vocal_mastery, text_reader=text_reader, target_node=target_child)
+                        mitosis.generation = max(mitosis.generation, next_g)
                         mitosis_now = True
                     elif not inferred_txt:
                         hub.last_event = f"READ TEXT: '{upper_read[:38]}'"
@@ -253,14 +336,20 @@ def main():
                 inferred_txt = chain if chain else f"GESTURE -> {matched_word}"
                 binder.set_video_caption(inferred_txt, ttl=55)
 
-            if inferred_txt and not web_or_file_event:
-                hub.last_event = f"INFERRED: {inferred_txt}"
-                binder.set_video_caption(inferred_txt, ttl=55)
+            local_vec = np.maximum(latest_hw_vec, text_vec)
+            if ran_skill_vec is not None:
+                local_vec = np.maximum(local_vec, ran_skill_vec)
+
+            if inferred_txt and not web_or_file_event and not code_event_glyph:
+                local_vec, chain_depth = rule_feedback.compose_rich_vector(inferred_txt, text_reader, local_vec)
+                next_hop = rule_feedback.feedback_conclusion(inferred_txt, text_reader)
+                display_thought = f"{inferred_txt} (+{next_hop})" if next_hop else inferred_txt
+                hub.last_event = f"INFERRED[D{chain_depth}]: {display_thought}"
+                binder.set_video_caption(display_thought, ttl=60)
+                active_concept_hint = inferred_txt.replace("->", "=>").split("=>")[-1].strip()[:24]
                 reinforce = True
                 if inferred_txt.startswith("LEARNED RULE: "):
                     newly_learned_rule = inferred_txt.replace("LEARNED RULE: ", "", 1)
-
-            local_vec = np.maximum(latest_hw_vec, text_vec)
 
             # 2. Poll Swarm Peer
             peer_vec, absorbed_mem, synced_rule, promoted_genome = swarm.poll_peer(
@@ -294,38 +383,83 @@ def main():
 
             current_fitness = mitosis.update_fitness(hub, status, text_reader=text_reader)
 
-            if save_needed:
-                flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader)
+            # Autonomous Post-REM Mitosis Check
+            just_finished_dream = was_dreaming and (not dreamer.is_dreaming)
+            was_dreaming = dreamer.is_dreaming
+            if not mitosis_now and mitosis.should_auto_mitosis(
+                hub, text_reader, swarm.peer_online, just_finished_dream
+            ):
+                target_child = 2 if swarm.node_id == 1 else 1
+                next_g = mitosis.spawn_mutated_child(hub, vocal_mastery, text_reader=text_reader, target_node=target_child)
+                mitosis.generation = max(mitosis.generation, next_g)
+                mitosis_now = True
 
-            # 5. Lexicom Speech & Swarm Call-and-Response
+            # Autonomous Idle Rule-to-AST Trial-and-Error Experimentation (~every 35s when awake)
+            if not code_event_glyph and (hub.clock.tick_count % 560 == 280) and not dreamer.is_dreaming:
+                exp_res = code_forge.run_autonomous_experiment(sensor_vec, text_reader=text_reader)
+                if exp_res is not None:
+                    ok, msg, code_rule = exp_res
+                    hub.last_event = msg
+                    binder.set_video_caption(msg, ttl=55)
+                    newly_learned_rule = code_rule
+                    code_event_glyph = ("CODE_OK", "#3fb950") if ok else ("CODE_DROP", "#f85149")
+                    save_needed = True
+                    print(f"[WORKER 3 AUTO-EXP] {msg}")
+
+            # 5. Lexicom Speech & Emergent Proto-Word Concept Binding
             spoken_this_frame = None
             reply_word = swarm.step_reply_timer()
+            cur_surprise = float(status["surprise"]) if status is not None else 0.0
 
-            if (mitosis_now or promoted_genome) and not muted:
-                audio.speak_word("NEW_MODE", mastery=max(0.75, vocal_mastery))
+            if code_event_glyph and not muted:
+                word_code = "NEW_MODE" if code_event_glyph[0] in ("CODE_OK", "CODE_RUN") else "OH_WHAT"
+                audio.speak_word(word_code, mastery=max(0.75, vocal_mastery), surprise=cur_surprise)
+                spoken_this_frame = code_event_glyph[0]
+                last_chime_tick = hub.clock.tick_count
+
+            elif (mitosis_now or promoted_genome) and not muted:
+                audio.speak_word("NEW_MODE", mastery=max(0.75, vocal_mastery), surprise=cur_surprise)
                 spoken_this_frame = "NEW_MODE"
                 last_chime_tick = hub.clock.tick_count
 
             elif inferred_txt and not web_or_file_event and not muted:
-                audio.speak_state_lexicom(sensor_vec, mastery=max(0.75, vocal_mastery))
-                spoken_this_frame = "INFER"
+                rich_mastery = min(1.0, max(0.75, vocal_mastery) + 0.06 * (chain_depth - 1))
+                coined = audio.speak_state_lexicom(
+                    sensor_vec,
+                    mastery=rich_mastery,
+                    surprise=cur_surprise,
+                    chain_depth=chain_depth,
+                    concept_label=active_concept_hint,
+                    binder=binder,
+                    text_reader=text_reader,
+                )
+                spoken_this_frame = coined
+                save_needed = True
                 last_chime_tick = hub.clock.tick_count
-                print(f"[VPL NODE {swarm.node_id} INFERENCE] {inferred_txt}")
+                print(f"[VPL NODE {swarm.node_id} INFERENCE D{chain_depth}] '{coined}' => {inferred_txt}")
 
             elif taught_now and not muted:
-                audio.speak_state_lexicom(sensor_vec, mastery=max(0.65, vocal_mastery))
-                spoken_this_frame = "HELLO"
+                coined = audio.speak_state_lexicom(
+                    sensor_vec,
+                    mastery=max(0.65, vocal_mastery),
+                    surprise=cur_surprise,
+                    concept_label=active_concept_hint or "GROUNDED_STATE",
+                    binder=binder,
+                    text_reader=text_reader,
+                )
+                spoken_this_frame = coined
+                save_needed = True
                 last_chime_tick = hub.clock.tick_count
 
             elif reply_word and not muted and not dreamer.is_dreaming:
-                audio.speak_word(reply_word, mastery=max(0.65, vocal_mastery))
+                audio.speak_word(reply_word, mastery=max(0.65, vocal_mastery), surprise=cur_surprise)
                 hub.last_event = f"SWARM REPLY '{reply_word}' -> NODE {swarm.peer_id}"
                 last_chime_tick = hub.clock.tick_count
 
             elif not muted and not dreamer.is_dreaming and swarm.node_id == 1:
                 energy = float(np.linalg.norm(sensor_vec))
                 if was_reprogramming and not hub.worker3.is_reprogramming:
-                    audio.speak_word("NEW_MODE", mastery=max(0.65, vocal_mastery))
+                    audio.speak_word("NEW_MODE", mastery=max(0.65, vocal_mastery), surprise=cur_surprise)
                     spoken_this_frame = "NEW_MODE"
                     last_chime_tick = hub.clock.tick_count
                 elif hub.worker3.persona == "PHASOR_SYNTH" and energy > 0.35 and (hub.clock.tick_count - last_chime_tick > 40):
@@ -336,9 +470,26 @@ def main():
                         label = status["recall_label"]
                         if label in NAMED_LEXICOMS:
                             word = NAMED_LEXICOMS[label]
-                            audio.speak_word(word, mastery=max(0.55, vocal_mastery))
-                            hub.last_event = f"LEXICOM '{word}' ({label})"
-                            spoken_this_frame = word
+                            recalled_chain = text_reader.infer_chain(word)
+                            if recalled_chain:
+                                enriched_vec, d_rec = rule_feedback.compose_rich_vector(recalled_chain, text_reader, status["w1_out"])
+                                tail_concept = recalled_chain.split("=>")[-1].strip()
+                                coined = audio.speak_state_lexicom(
+                                    enriched_vec,
+                                    mastery=max(0.65, vocal_mastery),
+                                    surprise=cur_surprise,
+                                    chain_depth=d_rec,
+                                    concept_label=tail_concept,
+                                    binder=binder,
+                                    text_reader=text_reader,
+                                )
+                                hub.last_event = f"SPOKE '{coined}' ({recalled_chain})"
+                                spoken_this_frame = coined
+                                save_needed = True
+                            else:
+                                audio.speak_word(word, mastery=max(0.55, vocal_mastery), surprise=cur_surprise)
+                                hub.last_event = f"LEXICOM '{word}' ({label})"
+                                spoken_this_frame = word
                         else:
                             pat_idx = (int(label.split("_")[-1]) - 1) if "_" in label else -1
                             proto_vec = (
@@ -346,19 +497,34 @@ def main():
                                 if 0 <= pat_idx < len(hub.memory.keys)
                                 else status["w1_out"]
                             )
-                            audio.speak_state_lexicom(proto_vec, mastery=max(0.55, vocal_mastery))
-                            hub.last_event = f"STATE LEXICOM ({label})"
-                            spoken_this_frame = "STATE_LEX"
+                            coined = audio.speak_state_lexicom(
+                                proto_vec,
+                                mastery=max(0.55, vocal_mastery),
+                                surprise=cur_surprise,
+                                concept_label=label,
+                                binder=binder,
+                                text_reader=text_reader,
+                            )
+                            hub.last_event = f"SPOKE '{coined}' ({label})"
+                            spoken_this_frame = coined
+                            save_needed = True
                         last_chime_tick = hub.clock.tick_count
                     elif status["surprise"] > 1.65:
-                        audio.speak_word("OH_WHAT", mastery=max(0.65, vocal_mastery))
+                        audio.speak_word("OH_WHAT", mastery=max(0.65, vocal_mastery), surprise=cur_surprise)
                         hub.last_event = "SURPRISE LEXICOM: 'OH WHAT'"
                         spoken_this_frame = "OH_WHAT"
                         last_chime_tick = hub.clock.tick_count
 
+            if mitosis_now or promoted_genome or save_needed:
+                flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader, generation=mitosis.generation)
+                if hud and hud.fig.canvas.manager:
+                    hud.fig.canvas.manager.set_window_title(f"VPL Spatial Computer — Node {swarm.node_id} (GEN-{mitosis.generation})")
             # 6. Ink Calligraphic Ideograms onto Live Scroll & Persistent Journal
-            if mitosis_now:
-                writer.write_glyph(hub.clock.tick_count, f"MITOSIS:G{mitosis.generation+1}", status["w1_out"], "#7ee787", hub.last_event)
+            if code_event_glyph:
+                g_lbl, g_col = code_event_glyph
+                writer.write_glyph(hub.clock.tick_count, g_lbl, status["w1_out"], g_col, hub.last_event)
+            elif mitosis_now:
+                writer.write_glyph(hub.clock.tick_count, f"MITOSIS:G{mitosis.generation}", status["w1_out"], "#7ee787", hub.last_event)
             elif promoted_genome:
                 writer.write_glyph(hub.clock.tick_count, "GENOME_PROMOTED", status["w1_out"], "#7ee787", hub.last_event)
             elif grew_now:
@@ -366,26 +532,45 @@ def main():
             elif web_or_file_event:
                 writer.write_glyph(hub.clock.tick_count, "FORAGE", status["w1_out"], "#79c0ff", web_or_file_event)
             elif inferred_txt:
-                writer.write_glyph(hub.clock.tick_count, "INFER", sensor_vec, "#79c0ff", inferred_txt)
+                glyph_tag = spoken_this_frame if spoken_this_frame else f"INFER:D{chain_depth}"
+                writer.write_glyph(hub.clock.tick_count, glyph_tag, sensor_vec, "#79c0ff", hub.last_event)
             elif synced_rule:
                 writer.write_glyph(hub.clock.tick_count, "RULE_SYNC", status["w1_out"], "#79c0ff", hub.last_event)
             elif taught_now:
-                writer.write_glyph(hub.clock.tick_count, "TAUGHT", sensor_vec, "#58a6ff", hub.last_event)
+                glyph_tag = spoken_this_frame if spoken_this_frame else "TAUGHT"
+                writer.write_glyph(hub.clock.tick_count, glyph_tag, sensor_vec, "#58a6ff", hub.last_event)
             elif absorbed_mem:
                 writer.write_glyph(hub.clock.tick_count, "SWARM_SYNC", sensor_vec, "#79c0ff", hub.last_event)
             elif dream_compressed:
                 writer.write_glyph(hub.clock.tick_count, "DREAM", display_vec, "#d2a8ff", hub.last_event)
             elif spoken_this_frame:
                 col = "#f85149" if spoken_this_frame == "OH_WHAT" else "#3fb950"
-                writer.write_glyph(hub.clock.tick_count, spoken_this_frame, status["w1_out"], col, hub.last_event)
+                writer.write_glyph(hub.clock.tick_count, spoken_this_frame, sensor_vec, col, hub.last_event)
             elif reply_word:
                 writer.write_glyph(hub.clock.tick_count, f"REPLY:{reply_word}", status["w1_out"], "#d2a8ff", hub.last_event)
 
+            # 6b. Step & Render Node 3 Embodied 2D Robotic Arm & Rover Body
+            tactile_feedback_vec = None
+            if robot_body is not None:
+                tactile_vec, reflex_evt = robot_body.step_physics(
+                    sensor_vec,
+                    status["w1_out"],
+                    heard_word=swarm.last_spoken_heard,
+                    inferred_txt=inferred_txt or "",
+                )
+                robot_body.render(generation=mitosis.generation, fitness=current_fitness)
+                if reflex_evt:
+                    newly_learned_rule = f"{reflex_evt} -> {robot_body.active_skill_name}"
+                    hub.step_tick(tactile_vec, reinforce=True)
+                    tactile_feedback_vec = tactile_vec
+                    writer.write_glyph(hub.clock.tick_count, reflex_evt, tactile_vec, "#7ee787", robot_body.last_reflex_msg)
+
             # 7. Broadcast VPL 64-bit state + phase + memories/rules + Darwinian genome
+            taught_payload = tactile_feedback_vec if tactile_feedback_vec is not None else (sensor_vec if taught_now else None)
             swarm.broadcast_state(
                 hub,
                 status["w1_out"],
-                taught_vec=sensor_vec if taught_now else None,
+                taught_vec=taught_payload,
                 lexicom_spoken=spoken_this_frame,
                 learned_rule=newly_learned_rule,
                 fitness=current_fitness,
@@ -411,14 +596,13 @@ def main():
     except KeyboardInterrupt:
         print("\n[VPL HALT] Control vector collapsed to c_T = 0.")
     finally:
-        flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader)
+        flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader, generation=mitosis.generation)
         desktop_reader.close()
         text_reader.close()
         swarm.close()
         audio.close()
         if cam:
             cam.close()
-
 
 if __name__ == "__main__":
     main()
