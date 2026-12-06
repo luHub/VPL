@@ -1,9 +1,13 @@
+import json
 import math
+import os
 import matplotlib.pyplot as plt
 import numpy as np
 
+MOTOR_STATE_PATH = os.path.join(os.path.dirname(__file__), "vpl_node3_motor_memory.json")
+
 class VPLRoboticsEmbodiment:
-    """Swarm Node 3: Autonomous 2-Link IK Robotic Arm & Rover driven directly by Node 1's VPL Cortex."""
+    """Swarm Node 3: Self-Improving 2-Link IK Robotic Arm & Rover with Online Reward Learning."""
     def __init__(self, code_forge=None):
         self.code_forge = code_forge
 
@@ -14,51 +18,94 @@ class VPLRoboticsEmbodiment:
         self.theta2 = -0.55
         self.gripper_closed = False
 
-        # Autonomous Rover state (roaming [-2.2, 2.2])
+        # Autonomous Rover state
         self.rover_x = -1.2
         self.rover_y = -1.1
         self.rover_heading = 0.4
         self.rover_speed = 0.0
 
-        # Target Beacon state (starts inside Arm reach so Node 1 immediately reaches for it)
+        # Target Beacon & Online Motor Learning State
         self.target_x = 1.15
         self.target_y = 0.85
         self.captures = 0
+        self.precision = 0.15  # Grows 0.15 -> 0.98 as the arm learns from captures & generations
+        self.motor_W = np.zeros((2, 8), dtype=float)
+        self.skill_scores: dict[str, float] = {}
+        self._prev_ee_dist = math.hypot(self.target_x, self.target_y)
+        self._current_skill_file = ""
+        self._load_motor_memory()
+
         self.active_skill_name = "DIRECT_PHASOR"
-        self.last_reflex_msg = "NODE 1 AUTONOMOUS ARM & ROVER ONLINE"
+        self.last_reflex_msg = f"ARM ONLINE (PRECISION {int(self.precision*100)}%)"
         self._step_counter = 0
 
-        # Dedicated Live 2D Robotics Viewport with Click-to-Place Beacon
         plt.ion()
         self.fig, self.ax = plt.subplots(figsize=(6.4, 6.2))
         self.fig.patch.set_facecolor("#0d1117")
         if self.fig.canvas.manager:
-            self.fig.canvas.manager.set_window_title("VPL Swarm Node 3 — Autonomous 2D Robotic Arm & Rover")
+            self.fig.canvas.manager.set_window_title("VPL Swarm Node 3 — Self-Learning 2D Robotic Arm & Rover")
         self.fig.canvas.mpl_connect("button_press_event", self._on_click)
+
+    def _load_motor_memory(self):
+        if os.path.exists(MOTOR_STATE_PATH):
+            try:
+                with open(MOTOR_STATE_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.captures = int(data.get("captures", 0))
+                self.precision = float(np.clip(data.get("precision", 0.15), 0.15, 0.98))
+                w = np.array(data.get("motor_W", np.zeros((2, 8))), dtype=float)
+                if w.shape == (2, 8):
+                    self.motor_W = w
+                self.skill_scores = dict(data.get("skill_scores", {}))
+            except Exception:
+                pass
+
+    def _save_motor_memory(self):
+        try:
+            with open(MOTOR_STATE_PATH, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "captures": self.captures,
+                        "precision": round(self.precision, 4),
+                        "motor_W": np.round(self.motor_W, 5).tolist(),
+                        "skill_scores": {k: round(v, 3) for k, v in self.skill_scores.items()},
+                    },
+                    f,
+                    indent=2,
+                )
+        except Exception:
+            pass
 
     def _on_click(self, event):
         if event.inaxes == self.ax and event.xdata is not None and event.ydata is not None:
             self.target_x = float(np.clip(event.xdata, -2.0, 2.0))
             self.target_y = float(np.clip(event.ydata, -2.0, 2.0))
+            self._prev_ee_dist = math.hypot(self.target_x, self.target_y)
             self.last_reflex_msg = f"NEW TARGET SET ({self.target_x:.2f}, {self.target_y:.2f})"
 
     def _apply_ast_skill_filter(self, vec: np.ndarray) -> np.ndarray:
-        """Filters Node 1's 8D neural stream through Worker 3's latest verified Python AST skill."""
+        """Selects the highest-scoring Worker 3 AST skill via greedy/epsilon exploration."""
         if self.code_forge is None or not self.code_forge.verified_skills:
             self.active_skill_name = "DIRECT_PHASOR"
             return vec
 
-        latest_file = self.code_forge.verified_skills[-1]
-        topic = latest_file.replace("vpl_skill_", "").replace(".py", "").upper()
+        skills = self.code_forge.verified_skills
+        if np.random.random() < 0.15:
+            chosen_file = skills[-1]
+        else:
+            chosen_file = max(skills, key=lambda fn: self.skill_scores.get(fn, 0.5))
+
+        topic = chosen_file.replace("vpl_skill_", "").replace(".py", "").upper()
         ok, _, out_dict = self.code_forge.invoke_skill(topic, vec)
         if ok and out_dict and "output" in out_dict:
             self.active_skill_name = f"AST:{topic}"
+            self._current_skill_file = chosen_file
             transformed = np.array(out_dict["output"][:8], dtype=float)
             return 0.55 * vec + 0.45 * np.clip(transformed, -1.5, 1.5)
+        self._current_skill_file = ""
         return vec
 
     def _solve_2link_ik(self, tx: float, ty: float) -> tuple[float, float] | None:
-        """Analytical 2-DOF Inverse Kinematics solver for target (tx, ty); returns None if out of reach."""
         dist = math.hypot(tx, ty)
         max_reach = self.l1 + self.l2 - 0.03
         min_reach = abs(self.l1 - self.l2) + 0.03
@@ -72,7 +119,6 @@ class VPLRoboticsEmbodiment:
         k2 = self.l2 * math.sin(t2)
         t1 = math.atan2(ty, tx) - math.atan2(k2, k1)
         return t1, t2
-        
     def step_physics(
         self,
         sensor_vec: np.ndarray,
@@ -80,76 +126,100 @@ class VPLRoboticsEmbodiment:
         heard_word: str = "",
         inferred_txt: str = "",
     ) -> tuple[np.ndarray, str | None]:
-        """Drives the 2-link Arm & Rover autonomously from Node 1's 8D neural phasors & proto-words."""
         self._step_counter += 1
+        self._current_skill_file = ""
         drive_vec = self._apply_ast_skill_filter(0.65 * w1_out + 0.35 * sensor_vec)
         neural_energy = float(np.linalg.norm(drive_vec))
 
-        # 1. Autonomous 2-Link Robotic Arm Control driven by Node 1
+        # Learned motor correction vector from motor_W
+        learned_bias = np.tanh(self.motor_W @ drive_vec[:8]) * 0.25
+
+        # 1. Self-Improving 2-Link Robotic Arm Control
         ik_angles = self._solve_2link_ik(self.target_x, self.target_y)
         if ik_angles is not None:
             goal_t1, goal_t2 = ik_angles
-            mod_t1 = 0.14 * float(np.tanh(drive_vec[0] - drive_vec[1]))
-            mod_t2 = 0.14 * float(np.tanh(drive_vec[2] - drive_vec[3]))
-            gain = min(0.24, 0.09 + 0.08 * neural_energy)
+            tremor_scale = 0.22 * (1.0 - 0.85 * self.precision)
+            mod_t1 = tremor_scale * float(np.tanh(drive_vec[0] - drive_vec[1])) + float(learned_bias[0])
+            mod_t2 = tremor_scale * float(np.tanh(drive_vec[2] - drive_vec[3])) + float(learned_bias[1])
+            gain = min(0.38, 0.08 + 0.22 * self.precision + 0.06 * neural_energy)
             self.theta1 += gain * ((goal_t1 + mod_t1) - self.theta1)
             self.theta2 += gain * ((goal_t2 + mod_t2) - self.theta2)
         else:
-            sweep_phase = self._step_counter * 0.055
-            scan_t1 = 1.15 * math.sin(sweep_phase) + 0.55 * float(np.tanh(drive_vec[0] - drive_vec[1]))
-            scan_t2 = 0.95 * math.cos(sweep_phase * 1.3) + 0.55 * float(np.tanh(drive_vec[2] - drive_vec[3]))
-            self.theta1 += 0.10 * (scan_t1 - self.theta1)
-            self.theta2 += 0.10 * (scan_t2 - self.theta2)
+            sweep_phase = self._step_counter * (0.045 + 0.03 * self.precision)
+            scan_t1 = 1.15 * math.sin(sweep_phase) + 0.45 * float(np.tanh(drive_vec[0] - drive_vec[1]))
+            scan_t2 = 0.95 * math.cos(sweep_phase * 1.3) + 0.45 * float(np.tanh(drive_vec[2] - drive_vec[3]))
+            self.theta1 += 0.12 * (scan_t1 - self.theta1)
+            self.theta2 += 0.12 * (scan_t2 - self.theta2)
 
-        # Compute forward kinematics for Arm Elbow & End-Effector
         elbow_x = self.l1 * math.cos(self.theta1)
         elbow_y = self.l1 * math.sin(self.theta1)
         ee_x = elbow_x + self.l2 * math.cos(self.theta1 + self.theta2)
         ee_y = elbow_y + self.l2 * math.sin(self.theta1 + self.theta2)
         ee_dist = math.hypot(self.target_x - ee_x, self.target_y - ee_y)
 
-        # Gripper closes automatically when near beacon OR when Node 1 speaks/infers
+        # Online Reward-Modulated Hebbian Update on motor_W
+        progress = self._prev_ee_dist - ee_dist
+        self._prev_ee_dist = ee_dist
+        if ik_angles is not None and abs(progress) > 1e-4:
+            err_vec = np.array([ik_angles[0] - self.theta1, ik_angles[1] - self.theta2])
+            self.motor_W = np.clip(
+                0.995 * self.motor_W + 0.035 * np.sign(progress) * np.outer(err_vec, drive_vec[:8]),
+                -1.2,
+                1.2,
+            )
+
         if ee_dist < 0.35 or drive_vec[4] > 0.60 or bool(heard_word):
             self.gripper_closed = True
         elif drive_vec[5] > 0.55 or ee_dist > 0.55:
             self.gripper_closed = False
 
-        # 2. Steer Autonomous Rover toward Target Beacon modulated by Node 1 channels 6 & 7
+        # 2. Steer Autonomous Rover (speed & accuracy scale with precision)
         dx = self.target_x - self.rover_x
         dy = self.target_y - self.rover_y
         dist_to_target = math.hypot(dx, dy)
         desired_angle = math.atan2(dy, dx)
         angle_diff = (desired_angle - self.rover_heading + math.pi) % (2 * math.pi) - math.pi
 
-        phasor_turn = 0.22 * float(np.tanh(drive_vec[6] - drive_vec[7]))
-        self.rover_heading += 0.16 * angle_diff + phasor_turn
-        self.rover_speed = min(0.085, 0.020 + 0.028 * neural_energy)
+        phasor_turn = (0.24 * (1.0 - 0.75 * self.precision)) * float(np.tanh(drive_vec[6] - drive_vec[7]))
+        self.rover_heading += (0.14 + 0.12 * self.precision) * angle_diff + phasor_turn
+        self.rover_speed = min(0.10, 0.022 + 0.035 * self.precision + 0.025 * neural_energy)
 
         self.rover_x = float(np.clip(self.rover_x + self.rover_speed * math.cos(self.rover_heading), -2.05, 2.05))
         self.rover_y = float(np.clip(self.rover_y + self.rover_speed * math.sin(self.rover_heading), -2.05, 2.05))
 
         if heard_word:
-            self.last_reflex_msg = f"NODE 1 VOICE '{heard_word}' -> IK ARM/ROVER"
+            self.last_reflex_msg = f"VOICE '{heard_word}' -> ARM (PREC {int(self.precision*100)}%)"
         elif inferred_txt:
-            self.last_reflex_msg = f"NODE 1 RULE: {inferred_txt[:34]}"
+            self.last_reflex_msg = f"RULE: {inferred_txt[:28]} (PREC {int(self.precision*100)}%)"
 
-        # 3. Check Target Capture by either Arm End-Effector or Rover
+        # 3. Check Target Capture -> Boost Precision, Reward Active AST Skill & Save Motor Memory
         tactile_feedback = np.zeros(8)
         reflex_event = None
 
         if ee_dist < 0.24 or dist_to_target < 0.24:
             actor = "ARM_GRIP" if ee_dist <= dist_to_target else "ROVER"
             self.captures += 1
+            self.precision = min(0.98, self.precision + 0.045)
+            if self._current_skill_file:
+                prev_s = self.skill_scores.get(self._current_skill_file, 0.5)
+                self.skill_scores[self._current_skill_file] = min(2.0, prev_s + 0.15)
+            self._save_motor_memory()
+
             rng = np.random.default_rng(self.captures * 7919 + self._step_counter)
             self.target_x = float(rng.uniform(-1.75, 1.75))
             self.target_y = float(rng.uniform(-1.75, 1.75))
+            self._prev_ee_dist = math.hypot(self.target_x, self.target_y)
             tactile_feedback = np.array([1.1, 0.9, 1.2, 0.8, 1.0, 0.7, 0.9, 1.1])
             reflex_event = f"{actor}_CAPTURED_#{self.captures}"
-            self.last_reflex_msg = f"{actor} CAPTURED BEACON #{self.captures}! ({self.active_skill_name})"
+            self.last_reflex_msg = f"{actor} CAPTURE #{self.captures} | PRECISION {int(self.precision*100)}%"
 
         return tactile_feedback, reflex_event
 
     def render(self, generation: int = 1, fitness: float = 0.0):
+        gen_floor = min(0.90, 0.15 + 0.08 * max(0, generation - 1))
+        if gen_floor > self.precision:
+            self.precision = gen_floor
+
         self.ax.clear()
         self.ax.set_facecolor("#161b22")
         self.ax.set_xlim(-2.3, 2.3)
@@ -180,7 +250,7 @@ class VPLRoboticsEmbodiment:
         self.ax.text(self.rover_x, self.rover_y - 0.20, "ROVER", color="#d2a8ff", fontsize=7.5, ha="center", fontweight="bold")
 
         self.ax.set_title(
-            f"NODE 3 EMBODIED ROBOTICS (GEN-{generation} | FIT={fitness:.2f})\n"
+            f"NODE 3 ROBOTICS (GEN-{generation} | PREC {int(self.precision*100)}% | FIT={fitness:.2f})\n"
             f"Controller: {self.active_skill_name} | Captures: {self.captures}",
             color="#c9d1d9",
             fontsize=9.5,
