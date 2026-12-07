@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
+from spatial_computer.night_witch.hook import read_latest_verdict_badge
 
 
 class ZeroLagHDMIHUD:

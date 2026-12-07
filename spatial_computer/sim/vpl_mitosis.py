@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import numpy as np
+from spatial_computer.night_witch.hook import trigger_background_audit
 
 
 class VPLMitosisEngine:
@@ -91,7 +92,6 @@ class VPLMitosisEngine:
                     json.dump(rules_dict, f, indent=2, sort_keys=True)
             except Exception:
                 pass
-
         # 3. Launch child Swarm process with --child flag
         subprocess.Popen(
             [sys.executable, "-m", "spatial_computer.sim.main", "--node", str(target_node), "--gen", str(next_gen), "--child"],

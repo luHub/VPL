@@ -16,6 +16,8 @@ from .vpl_binder import VPLConceptBinder
 from .vpl_rule_feedback import VPLRuleFeedbackEngine
 from .vpl_code_forge import Worker3CodeForge
 from .vpl_robotics_sim import VPLRoboticsEmbodiment
+from spatial_computer.night_witch.hook import trigger_background_audit
+
 
 try:
     import sounddevice as sd
@@ -283,6 +285,7 @@ def main():
                 active_concept_hint = upper_read.split("->")[-1].strip()[:24]
                 if upper_read in ("SAVE", "SAVE RULES"):
                     flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader, generation=mitosis.generation)
+                    trigger_background_audit(quantize_q8_8=True, rollback_on_reject=False, auto_prune=False)
                     hub.last_event = f"SAVED GEN-{mitosis.generation} & {len(text_reader.rule_graph)} RULES TO FLASH"
                     binder.set_video_caption(hub.last_event, ttl=45)
                     print(f"[VPL NODE {swarm.node_id}] Saved GEN-{mitosis.generation} & {len(text_reader.rule_graph)} rules -> {flash.rules_json_path}")
@@ -517,6 +520,8 @@ def main():
 
             if mitosis_now or promoted_genome or save_needed:
                 flash.save_checkpoint(hub, vocal_mastery, text_reader=text_reader, generation=mitosis.generation)
+                if promoted_genome or dream_compressed:
+                    trigger_background_audit(quantize_q8_8=True, rollback_on_reject=True, auto_prune=True)
                 if hud and hud.fig.canvas.manager:
                     hud.fig.canvas.manager.set_window_title(f"VPL Spatial Computer — Node {swarm.node_id} (GEN-{mitosis.generation})")
             # 6. Ink Calligraphic Ideograms onto Live Scroll & Persistent Journal
