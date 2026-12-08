@@ -1,96 +1,115 @@
 # NIGHTWITCH
-**VPL // Autonomous Performance Auditor & Survival Gatekeeper**
+**VPL // Autonomous Performance Auditor, Memory Pruner & Survival Gatekeeper**
 
 > *"Trust nothing. Measure everything. Promote only what survives."*
 
-**NIGHTWITCH** is an independent, headless offline auditing system for the **Virtual Phase Logic (VPL) Spatial Computer**. Grounded in the **Entropy Engine Framework (EEF v0.5)**, NIGHTWITCH decouples *creation and evolution* (VPL) from *adversarial verification and selection* (NIGHTWITCH).
+**NIGHTWITCH** (`spatial_computer/night_witch`) is an independent, headless offline auditing and memory-hygiene daemon for the **Virtual Phase Logic (VPL) Spatial Computer**. Grounded in the **Entropy Engine Framework (EEF v0.5)**, NIGHTWITCH decouples *generative evolution* (`spatial_computer/sim`) from *adversarial verification, pruning, and selection* (`spatial_computer/night_witch`).
 
-While VPL generates proto-language, ingests curiosity, synthesizes Python AST skills, and mutates child nodes across its 16-subtick phase-folded cortex, NIGHTWITCH operates silently on saved checkpoints (`.npz` QSPI Flash images, `_rules.json` graphs, and `learned_skills/`) to prevent silent regressions, bloat, and catastrophic forgetting.
+While VPL coins proto-language, ingests Wikipedia/Wiktionary curiosity, synthesizes Python AST skills, and evolves child nodes across its 16-subtick phase-folded cortex, NIGHTWITCH runs silently on saved checkpoints (`vpl_qspi_flash_node{1,2,3}.npz`, `vpl_swarm_rules.json`, `vpl_qspi_flash_node*_rules.json`, `vpl_swarm_gen.json`, `vpl_node3_motor_memory.json`, and `learned_skills/`) to prevent catastrophic forgetting, synonym bloat, and fixed-point overflow.
 
 ---
 
 ## Core Philosophy
 
-1. **VPL creates and evolves. NIGHTWITCH questions and verifies.**
-2. **Zero Real-Time Interference:** Runs completely offline and headless against serialized checkpoints—never stalling VPL's 16-tick Master Phasor Clock, stereo formant synthesis, or HDMI HUD.
-3. **Metrics Are Sensors, Not Targets:** Procedural test generation prevents Darwinian mitosis (`vpl_mitosis.py`) from overfitting to static benchmarks.
-4. **Survival Through Repurposing:** Rejected `Gen N+1` branches are not blindly erased; valid `AVOID_<ERROR>` lessons and verified AST skills are harvested and repurposed before the failed branch reaches End of Life.
+1. **VPL creates and evolves. NIGHTWITCH questions, prunes, and verifies.**
+2. **Zero Real-Time Interference:** Runs completely offline and headless—never stalling VPL's 16-tick Master Phasor Clock, stereo formant voice synthesis, or HDMI HUD.
+3. **Metrics Are Sensors, Not Targets:** Procedural 2,500-chain sweeps and noisy 8D sensory probes prevent Darwinian mitosis (`vpl_mitosis.py`) from overfitting to static benchmarks.
+4. **Survival Through Repurposing:** Rejected `Gen N+1` branches are quarantined rather than blindly erased; valid `AVOID_<ERROR>` safety guardrails and verified Python AST skills are harvested into `champion/` before retiring the failed branch.
 
 ---
 
-## Architecture & Modules
+## Directory & Module Architecture
 
 ```text
-nightwitch/
-├── __init__.py
-├── cli.py          # Offline CLI entry point & audit orchestrator
-├── probe.py        # Challenge the machine (headless VPL cortex & Q8.8 runner)
-├── lab.py          # Generate experiments (procedural multi-hop, noise & AST suites)
-├── metrics.py      # Measure performance (accuracy, sparsity, BRAM stocks & flows)
-├── archive.py      # Preserve evidence (immutable lineage, skill repurposing & journals)
-├── verdict.py      # Decide promotion or rejection (EEF decision economics & gating)
-└── oracle.py       # Compare generations & detect regressions (Gen N vs Gen N+1)
+spatial_computer/
+├── sim/                            # Live VPL Spatial Computer simulator
+└── night_witch/                    # Headless auditor & survival gatekeeper
+    ├── __init__.py                 # Lazy package exports (run_audit)
+    ├── cli.py                      # CLI orchestrator & --watch background daemon
+    ├── archive.py                  # Multi-node .npz/JSON loader, promotion, rollback & usage ledger
+    ├── lab.py                      # Procedural 2,500-chain & 8D sensory experiment generator
+    ├── probe.py                    # Headless multi-hop, BRAM orthogonality, AST & Q8.8 challenger
+    ├── metrics.py                  # Static EEF stocks & Q8.8 fixed-point bounds inspector
+    ├── prune.py                    # Rule deduplicator, proto-alias capper, code-leak & BRAM cleaner
+    ├── oracle.py                   # Gen N vs Gen N+1 regression & parameter-bloat detector
+    ├── verdict.py                  # EEF decision economics V(a) = B(a) - C(a) - R(a) - O(a)
+    ├── hook.py                     # Non-blocking background subprocess trigger with lockfile guard
+    └── store/                      # Isolated runtime state (add to .gitignore)
+        ├── champion/               # Verified Gen-N baseline ready for live sync or FPGA export
+        ├── staging/                # Atomic snapshots copied from live sim/ before audit
+        ├── rejected/               # Quarantined failed branches (post-repurposing)
+        ├── audits/                 # Per-generation verdict.json telemetry reports
+        ├── rule_usage.json         # Persistent rule hit & idle decay counters
+        ├── audit_journal.md        # Human-readable Markdown evolutionary flight recorder
+        └── nightwitch.log          # Background daemon execution log
 ```
-
-### Module Breakdown
-* **`nightwitch.probe` (Challenge the Machine):** Loads candidate `.npz` weights and `AssociativeMemoryBRAM` states into a headless `hub_router` instance. Injects multi-hop queries (`A => B => C`), noisy 8D sensory vectors, and Q8.8 fixed-point boundary tests without initializing GUI or audio hardware.
-* **`nightwitch.lab` (Generate Experiments):** Procedurally synthesizes held-out inference chains, contradictory rule traps (to quarantine noisy Wikipedia curiosity), and unseen Python AST validation tasks.
-* **`nightwitch.metrics` (Measure Performance):** Evaluates objective telemetry and EEF critical stocks: multi-hop reasoning accuracy, Node 3 IK/rover motor precision, BRAM slot utilization/collisions, synaptic sparsity, and Kalman surprise (`e_t`) calibration.
-* **`nightwitch.oracle` (Compare Generations):** Runs side-by-side A/B evaluations between the current `champion/` (`Gen N`) and candidate (`Gen N+1` or `post_rem`), flagging lost bridge rules, accuracy drops, or unjustified neuron bloat (`+4,000N` neurogenesis).
-* **`nightwitch.verdict` (Decide Promotion or Rejection):** Enforces EEF decision economics (`V(a) = B(a) − C(a) − R(a) − O(a)`) and damping rules. Issues a deterministic `verdict.json` (`PROMOTED` or `REJECTED`).
-* **`nightwitch.archive` (Preserve Evidence):** Maintains the immutable evolutionary lineage, updates `champion/`, harvests reusable `learned_skills/` and `AVOID_<ERROR>` lessons from rejected candidates, and logs human-readable summaries to `audit_journal.md`.
 
 ---
 
 ## Entropy Engine (EEF v0.5) Enforcement
 
-NIGHTWITCH translates Entropy Engine principles into concrete gating policies for VPL:
-
-| EEF Principle | NIGHTWITCH Mechanism | VPL Rule Enforced |
+| EEF Principle | NIGHTWITCH Module | VPL Rule Enforced |
 | :--- | :--- | :--- |
-| **Decision Economics**<br>`V(a) = B(a) − C(a) − R(a) − O(a)` | `verdict.py` | Candidate gains (**B**) must exceed compute/neuron cost (**C**), rule-loss risk (**R**), and BRAM slot opportunity cost (**O**). |
-| **Sufficient Complexity** | `oracle.py` | Rejects `Gen N+1` checkpoints that add neurons or rules without a statistically significant gain over `Gen N`. |
-| **Stocks, Flows & Rebalancing** | `metrics.py` | Protects minimum viable thresholds for free 512-slot BRAM capacity, core grounded rules, and synaptic sparsity after REM sleep. |
-| **Dynamic Stability & Damping** | `verdict.py` | Prevents oscillatory mutations by requiring candidates to outperform the champion across multiple procedural seeds. |
-| **Repurposing & End of Life** | `archive.py` | Extracts verified AST skills and `AVOID_<ERROR>` constraints from rejected checkpoints before retiring the branch. |
+| **Hard Constraints & Viability** | `metrics.py` & `verdict.py` | Instant veto if `NaN`/`Inf` values or signed Q8.8 fixed-point overflows (`[-128.0, +127.996]`) occur. |
+| **Decision Economics**<br>`V(a) = B(a) − C(a) − R(a) − O(a)` | `verdict.py` | Candidate gains (**B**: accuracy, motor precision, sparsity, grounded rules) must outweigh parameter growth cost (**C**), regression risk (**R**), and memory density opportunity cost (**O**). |
+| **Sufficient Complexity & Hygiene** | `prune.py` & `oracle.py` | Strips self-loops, malformed JSON syntax, stopword hubs (`THE`, `AND`, `OF`), `LEARN_CODE` Python leaks (`WITH OPEN(`, `JSON.DUMP(`), redundant coined proto-word synonyms (`max_proto_aliases=3`), and collinear 512-slot BRAM rows (`cosine >= 0.995`) while protecting terminal sink nodes (`JUMP`). |
+| **Dynamic Stability & Damping** | `verdict.py` | Prevents oscillatory mutations via damping thresholds and skips redundant writes when candidate and champion fingerprints match (`NO_CHANGE`). |
+| **Survival Through Repurposing** | `archive.py` | Extracts verified `learned_skills/*.py` and `AVOID_<ERROR>` guardrails from rejected candidates into `champion/`. |
 
 ---
 
-## Quick Start
+## CLI Usage & Workflows
 
-### 1. Run an Offline Audit Manually
-Evaluate a candidate checkpoint against the current champion:
+Run all commands from the `VPL/` repository root:
+
+### 1. Continuous Background Daemon (`--watch`)
+Monitor live VPL QSPI Flash and rule files automatically, debouncing writes and auditing every new `SAVE`, REM dream, or promoted mitosis generation:
 
 ```bash
-python -m nightwitch.cli \
-  --candidate spatial_computer/sim/staging/gen_15 \
-  --champion nightwitch_store/champion \
-  --out nightwitch_store/audits
+python -m spatial_computer.night_witch.cli --watch --quantize q8.8 --interval 5
 ```
 
-### 2. Optional Q8.8 FPGA Bit-Accuracy Check
-Verify that a promoted checkpoint does not overflow or degrade under Q8.8 fixed-point quantization before Verilog RTL synthesis:
+### 2. One-Shot Live Snapshot Audit
+Snapshot current live files in `spatial_computer/sim/`, run Q8.8 verification, and update `champion/` if promoted:
 
 ```bash
-python -m nightwitch.cli \
-  --candidate nightwitch_store/champion \
-  --quantize q8.8
+python -m spatial_computer.night_witch.cli --snapshot-live --quantize q8.8
+```
+
+### 3. Surgical Memory & Rule Pruning (`--prune --sync-live`)
+*(Run while VPL is stopped so live RAM does not overwrite synced files.)*
+Deduplicates repeated rules, caps redundant CV proto-word aliases, strips Python code/stopword noise, frees collinear BRAM slots, updates embedded `.npz` `rules_json`, verifies zero regressions, and writes the cleaned state back to `spatial_computer/sim/`:
+
+```bash
+python -m spatial_computer.night_witch.cli \
+  --snapshot-live \
+  --prune \
+  --max-idle-cycles 10 \
+  --quantize q8.8 \
+  --sync-live
+```
+
+### 4. Manual Sync (`champion/` -> Live `sim/`)
+Restore the verified `champion/` snapshot into `spatial_computer/sim/` at any time (while VPL is stopped):
+
+```bash
+python -c "from spatial_computer.night_witch import archive; print('Synced to:', archive.restore_champion_to_live())"
 ```
 
 ---
 
-## VPL Integration Hooks (File-Based Handoff)
+## Monitoring & Telemetry
 
-Because NIGHTWITCH runs offline, VPL interacts with it strictly through atomic checkpoint exports:
+* **Stream the Evolutionary Flight Recorder:**
+  ```bash
+  tail -f spatial_computer/night_witch/store/audit_journal.md
+  ```
+* **Inspect Latest Full `verdict.json` Report:**
+  ```bash
+  cat \$(ls -t spatial_computer/night_witch/store/audits/*/verdict.json | head -n 1)
+  ```
+* **Inspect Rule Hit & Decay Counters:**
+  ```bash
+  cat spatial_computer/night_witch/store/rule_usage.json
+  ```
 
-1. **Darwinian Mitosis (`vpl_mitosis.py`):** When `[G]` or `MITOSIS` spawns `Gen N+1`, VPL writes its candidate snapshot to `staging/gen_N+1/` and triggers `nightwitch.cli` asynchronously. VPL promotes the genome on the next cycle only if `verdict.json` returns `"status": "PROMOTED"`.
-2. **REM Dream Consolidation (`dream_engine.py`):** VPL snapshots `staging/pre_rem/` before synaptic pruning and `staging/post_rem/` afterward. If `nightwitch.oracle` detects catastrophic forgetting of multi-hop bridge rules, VPL rolls back to `pre_rem/`.
-3. **Code Forge & Curiosity (`vpl_code_forge.py` / `vpl_desktop_reader.py`):** Newly forged skills in `learned_skills/` and newly ingested web rules remain quarantined until validated by `nightwitch.lab`.
-
----
-
-## Outputs
-
-Each audit produces two artifacts in `nightwitch_store/audits/<timestamp>_gen_N/`:
-* **`verdict.json`**: Machine-readable telemetry, EEF `V(a)` breakdown, regression diffs, and final `PROMOTED` / `REJECTED` status.
-* **`audit_journal.md`**: Append-only Markdown flight recorder summarizing what improved, what regressed, and what potential was repurposed.

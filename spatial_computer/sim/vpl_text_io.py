@@ -18,10 +18,6 @@ class VPLTextReader:
 
         # Associative symbolic rule graph: normalized_premise -> conclusion_string
         self.rule_graph: dict[str, str] = {
-            "HELLO": "GREETING -> WELCOME",
-            "STATUS": "DIAGNOSTIC -> SYSTEM_OK",
-            "DREAM": "COMMAND -> REM_SLEEP",
-            "GROW": "COMMAND -> NEUROGENESIS",
         }
 
         if not os.path.exists(self.inbox_path):

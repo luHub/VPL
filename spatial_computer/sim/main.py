@@ -26,10 +26,10 @@ except (ImportError, OSError):
     HAS_AUDIO = False
 
 NAMED_LEXICOMS = {
-    "PATTERN_1": "HELLO",
-    "PATTERN_2": "YES_READY",
-    "PATTERN_3": "I_SEE_YOU",
-    "PATTERN_4": "SYSTEM_OK",
+
+
+
+
 }
 
 class AudioReflexIO:
