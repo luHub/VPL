@@ -1,11 +1,11 @@
+from collections import Counter
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict
 import numpy as np
 
 # Q8.8 signed fixed-point representable bounds [-128.0, 127.99609375]
 Q8_8_MIN = -128.0
 Q8_8_MAX = 127.0 + (255.0 / 256.0)
-
 
 def inspect_node_arrays(arrays: Dict[str, np.ndarray]) -> Dict[str, Any]:
     """Compute structural health, sparsity, and Q8.8 fixed-point safety for one node's .npz."""
@@ -46,37 +46,56 @@ def inspect_node_arrays(arrays: Dict[str, np.ndarray]) -> Dict[str, Any]:
         "array_keys": sorted(arrays.keys()),
     }
 
-
-def inspect_rules(rules: Any) -> Dict[str, Any]:
-    """Measure symbolic rule graph stocks, bridge density, and AVOID_<ERROR> guardrails."""
+def inspect_rules(rules: Any, concentration_threshold: float = 0.35) -> Dict[str, Any]:
+    """Measure symbolic rule stocks, AVOID guardrails, and EEF target hub concentration."""
     if not isinstance(rules, dict):
-        return {"total_rules": 0, "avoid_lessons": 0, "unique_targets": 0, "branching_factor": 0.0}
+        return {
+            "total_rules": 0,
+            "avoid_lessons": 0,
+            "unique_targets": 0,
+            "branching_factor": 0.0,
+            "top_target": None,
+            "top_target_share": 0.0,
+            "semantic_diversity": 1.0,
+            "hub_concentration_warning": False,
+        }
 
     avoid_keys = [k for k in rules.keys() if str(k).startswith("AVOID_")]
     active_keys = [k for k in rules.keys() if not str(k).startswith("AVOID_")]
 
-    targets = set()
+    target_counts: Counter[str] = Counter()
     edge_count = 0
     for k in active_keys:
         v = rules[k]
         if isinstance(v, list):
-            edge_count += len(v)
-            targets.update(str(x) for x in v)
+            for x in v:
+                edge_count += 1
+                target_counts[str(x).strip().upper()] += 1
         elif isinstance(v, dict):
-            edge_count += len(v)
-            targets.update(str(x) for x in v.keys())
+            for x in v.keys():
+                edge_count += 1
+                target_counts[str(x).strip().upper()] += 1
         elif v is not None:
             edge_count += 1
-            targets.add(str(v))
+            target_counts[str(v).strip().upper()] += 1
 
     branching = (edge_count / len(active_keys)) if active_keys else 0.0
+    if target_counts and edge_count > 0:
+        top_target, top_count = target_counts.most_common(1)[0]
+        top_share = top_count / edge_count
+    else:
+        top_target, top_share = None, 0.0
+
     return {
         "total_rules": len(active_keys),
         "avoid_lessons": len(avoid_keys),
-        "unique_targets": len(targets),
+        "unique_targets": len(target_counts),
         "branching_factor": round(branching, 4),
+        "top_target": top_target,
+        "top_target_share": round(top_share, 6),
+        "semantic_diversity": round(max(0.0, 1.0 - top_share), 6),
+        "hub_concentration_warning": (edge_count >= 10 and top_share > concentration_threshold),
     }
-
 
 def inspect_motor_memory(motor_mem: Any) -> Dict[str, Any]:
     """Extract Node 3 2-link IK arm & rover precision stocks from vpl_node3_motor_memory.json."""
@@ -92,7 +111,6 @@ def inspect_motor_memory(motor_mem: Any) -> Dict[str, Any]:
         "precision": round(precision, 6),
         "trials": trials,
     }
-
 
 def compute_all(checkpoint: Dict[str, Any], probe_results: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """Aggregate static EEF stocks and dynamic probe telemetry into a single audit vector."""
@@ -114,7 +132,6 @@ def compute_all(checkpoint: Dict[str, Any], probe_results: Dict[str, Any] | None
     motor_stats = inspect_motor_memory(checkpoint.get("motor_memory", {}))
     skills_count = len(checkpoint.get("skills", []))
 
-    # Dynamic telemetry defaults if static-only audit is run
     probe_results = probe_results or {}
     multihop_acc = float(probe_results.get("multihop_accuracy", 0.0))
     bram_recall = float(probe_results.get("bram_recall", 0.0))
@@ -134,6 +151,9 @@ def compute_all(checkpoint: Dict[str, Any], probe_results: Dict[str, Any] | None
             "avoid_lessons": rule_stats["avoid_lessons"],
             "verified_skills": skills_count,
             "node3_motor_precision": motor_stats["precision"],
+            "top_target": rule_stats["top_target"],
+            "top_target_share": rule_stats["top_target_share"],
+            "semantic_diversity": rule_stats["semantic_diversity"],
         },
         "nodes": node_stats,
         "rules": rule_stats,

@@ -8,6 +8,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from spatial_computer.night_witch.prune import _is_noisy_token
+
 
 class VPLDesktopWebReader:
     """Feeds Clipboard text, local files (.pdf/.txt/.md), Python grammar, & Wikipedia/Wiktionary curiosity."""

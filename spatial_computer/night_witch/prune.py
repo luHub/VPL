@@ -12,10 +12,11 @@ STOPWORDS = {
     "ARE", "WAS", "WERE", "HAVE", "HAS", "HAD", "NOT", "BUT", "WHICH",
 }
 
-# Python syntax markers caused by LEARN_CODE splitting lines at '=' assignments
+# Explicit Python & pseudocode syntax markers (keeps encyclopedic parentheticals like '(ALU)' safe)
 CODE_MARKERS = (
-    "(", ")", "[", "]", "{", "}", "SELF.", "JSON.", "NP.",
-    "DEF ", "RETURN ", "IMPORT ", "LAMBDA ", "==", "!=", "*=", "+=", "-=",
+    "WITH OPEN(", "JSON.DUMP(", "JSON.LOAD(", "SELF.", "NP.",
+    "DEF ", "RETURN ", "IMPORT ", "LAMBDA ", "WHILE ", "ARRAY[",
+    "==", "!=", "*=", "+=", "-=", "{", "}",
 )
 
 def _is_noisy_token(text: str, max_token_len: int) -> str | None:
@@ -39,15 +40,23 @@ def find_useless_rules(
     rules: Dict[str, Any],
     usage_ledger: Dict[str, Dict[str, int]] | None = None,
     max_idle_cycles: int = 10,
-    max_token_len: int = 48,
+    max_token_len: int = 180,
 ) -> Tuple[Dict[str, Any], List[str]]:
-    """Strip stopwords, Python code leaks, malformed syntax, self-loops, and stale rules."""
+    """Strip stopwords, Python code leaks, malformed syntax, self-loops, and unreferenced stale rules."""
     if not isinstance(rules, dict):
         return {}, []
 
     usage_ledger = usage_ledger or {}
     cleaned: Dict[str, Any] = {}
     removed: List[str] = []
+
+    # Collect all nodes referenced as targets so terminal sink concepts (like JUMP) never decay
+    referenced_targets: Set[str] = set()
+    for v in rules.values():
+        if isinstance(v, str):
+            referenced_targets.add(v.strip().upper())
+        elif isinstance(v, list):
+            referenced_targets.update(str(x).strip().upper() for x in v)
 
     # 1. Preserve all AVOID_<ERROR> guardrails first (EEF: protect hard constraints)
     for k, v in rules.items():
@@ -60,15 +69,17 @@ def find_useless_rules(
         if key_str.startswith("AVOID_"):
             continue
 
-        # Check key quality (malformed quotes, stopwords, Python code leaks, length)
         key_issue = _is_noisy_token(key_str, max_token_len=max_token_len)
         if key_issue is not None:
             removed.append(f"{key_str[:28]}:{key_issue}")
             continue
 
-        # Usage-based decay eviction (only after full-coverage sweeps)
         stats = usage_ledger.get(key_str)
-        if stats is not None and stats.get("idle_cycles", 0) >= max_idle_cycles:
+        if (
+            stats is not None
+            and stats.get("idle_cycles", 0) >= max_idle_cycles
+            and key_str.strip().upper() not in referenced_targets
+        ):
             removed.append(f"{key_str}:stale_idle_{stats['idle_cycles']}c")
             continue
 
@@ -118,12 +129,10 @@ def prune_npz_arrays(
         arr_copy = arr.copy()
 
         if np.issubdtype(arr_copy.dtype, np.floating) and arr_copy.size > 0:
-            # 1. Zero out tiny synaptic drift below FPGA Q8.8 resolution (~0.0039)
             tiny_mask = (np.abs(arr_copy) > 0.0) & (np.abs(arr_copy) < zero_threshold)
             stats["weights_zeroed"] += int(np.count_nonzero(tiny_mask))
             arr_copy[tiny_mask] = 0.0
 
-            # 2. Deduplicate near-identical rows in 2D BRAM/prototype tables (<= 2048 slots)
             if arr_copy.ndim == 2 and 4 <= arr_copy.shape[0] <= 2048 and arr_copy.shape[1] >= 4:
                 norms = np.linalg.norm(arr_copy, axis=1)
                 active_idx = np.where(norms > 1e-6)[0]
@@ -148,7 +157,7 @@ def create_pruned_candidate(
     tag: str = "pruned_candidate",
     zero_threshold: float = 1e-4,
     max_idle_cycles: int = 10,
-    max_token_len: int = 48,
+    max_token_len: int = 180,
 ) -> Tuple[Path, Dict[str, Any]]:
     """Build a pruned staging checkpoint from source_dir ready for NIGHTWITCH verification."""
     state = archive.load_checkpoint(source_dir)
@@ -157,7 +166,6 @@ def create_pruned_candidate(
         shutil.rmtree(dest_dir)
     shutil.copytree(source_dir, dest_dir)
 
-    # 1. Prune noisy/decayed rules and write to all present per-node/swarm rule files
     usage_ledger = archive._load_json(archive.RULE_USAGE_PATH, {})
     cleaned_rules, removed_rules = find_useless_rules(
         state["rules"],
@@ -167,7 +175,6 @@ def create_pruned_candidate(
     )
     archive.write_checkpoint_rules(dest_dir, cleaned_rules)
 
-    # 2. Prune synaptic noise & duplicate BRAM prototypes per node
     total_weights_zeroed = 0
     total_bram_freed = 0
     for node_id, filename in archive.NODE_FILES.items():

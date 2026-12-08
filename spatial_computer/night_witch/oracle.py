@@ -1,13 +1,13 @@
 from typing import Any, Dict, List
 
-
 def compare_generations(
     champion_metrics: Dict[str, Any],
     candidate_metrics: Dict[str, Any],
     max_recall_drop: float = 0.03,
     max_motor_drop: float = 0.02,
+    max_concentration_spike: float = 0.05,
 ) -> Dict[str, Any]:
-    """Compare Gen N (champion) vs Gen N+1 (candidate) to expose silent forgetting & bloat."""
+    """Compare Gen N (champion) vs Gen N+1 (candidate) to expose silent forgetting, bloat & hub collapse."""
     champ_stocks = champion_metrics["stocks"]
     cand_stocks = candidate_metrics["stocks"]
     champ_probe = champion_metrics["probe"]
@@ -46,7 +46,19 @@ def compare_generations(
             f"active_rules depleted ({champ_stocks['active_rules']} -> {cand_stocks['active_rules']})"
         )
 
-    # 5. Parameter/Neuron bloat ratio (EEF Sufficient Complexity check)
+    # 5. EEF Pillar 06 Rebalancing: detect worsening hub concentration (e.g., JUMP collapse)
+    champ_share = float(champ_stocks.get("top_target_share", 0.0))
+    cand_share = float(cand_stocks.get("top_target_share", 0.0))
+    concentration_delta = round(cand_share - champ_share, 6)
+    diversity_delta = round(-concentration_delta, 6)
+
+    if cand_share > 0.45 and concentration_delta > max_concentration_spike:
+        regressions.append(
+            f"hub_concentration spiked on '{cand_stocks.get('top_target')}' "
+            f"({champ_share:.1%} -> {cand_share:.1%})"
+        )
+
+    # 6. Parameter/Neuron bloat ratio (EEF Sufficient Complexity check)
     champ_params = max(1, champ_stocks["total_swarm_params"])
     param_growth_ratio = round((cand_stocks["total_swarm_params"] - champ_params) / champ_params, 6)
 
@@ -60,6 +72,8 @@ def compare_generations(
             "active_rules": rule_delta,
             "verified_skills": cand_stocks["verified_skills"] - champ_stocks["verified_skills"],
             "sparsity": round(cand_stocks["mean_sparsity"] - champ_stocks["mean_sparsity"], 6),
+            "semantic_diversity": diversity_delta,
+            "top_target_share": concentration_delta,
             "param_growth_ratio": param_growth_ratio,
         },
     }

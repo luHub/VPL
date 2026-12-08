@@ -9,11 +9,12 @@ def evaluate_eef_value(
     probe = candidate_metrics["probe"]
 
     if not oracle_diff.get("has_baseline", False):
-        # Genesis baseline: value comes from valid probe accuracy & motor precision
+        # Genesis baseline: value comes from valid probe accuracy, motor precision & diversity
         benefit = (
-            0.50 * probe["multihop_accuracy"]
-            + 0.30 * probe["bram_recall"]
+            0.45 * probe["multihop_accuracy"]
+            + 0.25 * probe["bram_recall"]
             + 0.20 * min(1.0, stocks["node3_motor_precision"])
+            + 0.10 * stocks.get("semantic_diversity", 1.0)
         )
         cost = 0.05 * (1.0 - stocks["mean_sparsity"])
         risk = 0.0 if candidate_metrics["hard_constraints_ok"] else 1.0
@@ -22,8 +23,9 @@ def evaluate_eef_value(
         deltas = oracle_diff["deltas"]
         regressions = oracle_diff.get("regressions", [])
 
-        # B(a): Measured gains in reasoning, motor precision, sparsity, skills, and knowledge stocks
+        # B(a): Measured gains in reasoning, motor precision, sparsity, skills, rules & diversity
         rule_gain = (max(0, deltas["active_rules"]) * 0.004) if not regressions else 0.0
+        diversity_gain = max(0.0, deltas.get("semantic_diversity", 0.0)) * 0.5
         benefit = (
             max(0.0, deltas["multihop_accuracy"]) * 2.0
             + max(0.0, deltas["node3_motor_precision"]) * 1.5
@@ -31,13 +33,17 @@ def evaluate_eef_value(
             + max(0.0, deltas["sparsity"]) * 0.4
             + max(0, deltas["verified_skills"]) * 0.05
             + min(0.25, rule_gain)
+            + diversity_gain
         )
         # C(a): Complexity & compute bloat penalty (EEF Sufficient Complexity)
         cost = max(0.0, deltas["param_growth_ratio"]) * 0.5
         # R(a): Downside risk penalty from detected regressions
         risk = len(regressions) * 0.35
-        # O(a): Opportunity cost if memory density rises without accuracy/knowledge gains
-        opp_cost = max(0.0, -deltas["sparsity"]) * 0.25
+        # O(a): Opportunity cost from lower sparsity or increased hub concentration
+        opp_cost = (
+            max(0.0, -deltas["sparsity"]) * 0.25
+            + max(0.0, deltas.get("top_target_share", 0.0)) * 0.20
+        )
 
     net_value = round(benefit - cost - risk - opp_cost, 6)
     return {
