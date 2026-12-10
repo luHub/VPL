@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
 
+from poc.vpl_llm_v3.hardware.ir_to_qasm import simulate_vpl_in_qasm_statevector
 from poc.vpl_llm_v3.hardware.tiled_biased_lowering import (
     partition_biased_matrix_into_tiles,
     simulate_biased_tile_in_ngspice,
@@ -24,6 +25,7 @@ from poc.vpl_llm_v3.hardware.tiled_biased_lowering import (
 )
 from poc.vpl_llm_v3.loader.safetensors_to_vpl_v3 import load_checkpoint_to_vpl_v3
 from poc.vpl_llm_v3.runtime.dynamic_gating import VPLDynamicEarlyExitEngine
+from poc.vpl_llm_v3.runtime.execution_tracer import trace_prompt_execution_map
 
 MODEL_CHOICES = {
     "Qwen2.5-0.5B-Instruct (494M | Biased c_full != 0)": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -117,10 +119,11 @@ def main() -> None:
     c3.metric("Active Affine Biases", f"{spec.get('active_bias_projections', 0)} projections")
     c4.metric("GQA Heads (Q / KV)", f"{spec['n_heads']} / {spec['n_kv_heads']}")
 
-    tab_chat, tab_hw = st.tabs(
+    tab_chat, tab_hw, tab_map = st.tabs(
         [
             "Tab 1: Live VEM Chat & Section 2.4 C(x_t) Gating",
             "Tab 2: 16x16 Biased Verilog RTL & ngspice Crossbar Lowering",
+            "Tab 3: Dynamic Matrix & State Action Map",
         ]
     )
 
@@ -242,21 +245,45 @@ def main() -> None:
                     mismatch_pct=mismatch_pct,
                 )
 
+            qasm_res = simulate_vpl_in_qasm_statevector(
+                selected_tile["W_tile"][:4, :4].astype(np.float64),
+                selected_tile["x_tile"][:4].astype(np.float64),
+                b=selected_tile["b_tile"][:4].astype(np.float64),
+            )
+            y_vem_4 = (
+                selected_tile["W_tile"][:4, :4].astype(np.float64)
+                @ selected_tile["x_tile"][:4].astype(np.float64)
+                + selected_tile["b_tile"][:4].astype(np.float64)
+            )
+            qasm_err = float(np.max(np.abs(qasm_res["y_qasm"] - y_vem_4)))
+
             ver_err = float(np.max(np.abs(y_verilog - y_vem)))
             sp_err = float(np.max(np.abs(y_spice - y_vem)))
             bias_norm = float(np.linalg.norm(selected_tile["b_tile"]))
 
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Matrix Grid (16x16 Tiles)", f"{n_rt}x{n_ct} ({part['total_tiles']})")
-            m2.metric("Tile Bias Norm ||b_tile||", f"{bias_norm:.4f}")
-            m3.metric("Verilog Q4.12 MaxErr", f"{ver_err:.2e}")
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("Matrix Grid (16x16)", f"{n_rt}x{n_ct} ({part['total_tiles']})")
+            m2.metric("Bias Norm ||b_tile||", f"{bias_norm:.4f}")
+            m3.metric("Verilog Q7.8 MaxErr", f"{ver_err:.2e}")
             m4.metric("ngspice Crossbar MaxErr", f"{sp_err:.2e}")
+            m5.metric("OpenQASM 3.0 MaxErr", f"{qasm_err:.2e}")
+
+            c_v, c_s, c_q = st.tabs(["Verilog RTL (.v)", "ngspice Netlist (.cir)", "OpenQASM 3.0 (.qasm)"])
+            with c_v:
+                from poc.vpl_llm_v3.hardware.tiled_biased_lowering import generate_biased_verilog_rtl
+                st.code(generate_biased_verilog_rtl(16), language="verilog")
+            with c_s:
+                spice_files = list((tmp_path / "spice").glob("*.cir"))
+                if spice_files:
+                    st.code(spice_files[0].read_text(encoding="utf-8"), language="text")
+            with c_q:
+                st.code(qasm_res["qasm_source"], language="text")
 
             fig, ax = plt.subplots(figsize=(9, 3.6))
             idx = np.arange(16)
             w = 0.27
             ax.bar(idx - w, y_vem, width=w, label="VEM (FP32 Golden)", color="#1D4ED8")
-            ax.bar(idx, y_verilog, width=w, label="Verilog RTL (Q4.12)", color="#059669")
+            ax.bar(idx, y_verilog, width=w, label="Verilog RTL (Q7.8)", color="#059669")
             ax.bar(idx + w, y_spice, width=w, label="ngspice Biased Crossbar", color="#D97706")
             ax.set_title(
                 f"{repo_id.split('/')[-1]} Layer {int(layer_idx)} {proj_name} — "
@@ -267,6 +294,80 @@ def main() -> None:
             ax.grid(axis="y", linestyle="--", alpha=0.4)
             ax.legend()
             st.pyplot(fig)
+
+    with tab_map:
+        st.subheader("Live VEM State Evolution V_t = [c_t; x_t] & Matrix Action Map")
+        st.caption(
+            "Step through or animate how the control state c_t, residual data vector x_t, "
+            "and 16x16 hardware crossbar tile energy evolve across layers for a prompt."
+        )
+        col_p, col_b1, col_b2 = st.columns([3, 1, 1])
+        map_prompt = col_p.text_input(
+            "Trace Input Prompt",
+            value="Ohm's Law states that voltage equals",
+        )
+        run_trace = col_b1.button("Trace Prompt Execution", type="primary", use_container_width=True)
+        auto_play = col_b2.button("Auto-Play Layers", use_container_width=True)
+
+        if run_trace or auto_play or "v3_trace_data" not in st.session_state:
+            ids = tokenizer.encode(map_prompt).ids
+            if not ids:
+                ids = [1]
+            st.session_state["v3_trace_data"] = trace_prompt_execution_map(
+                engine, ids, enable_early_exit=enable_gating
+            )
+
+        trace = st.session_state["v3_trace_data"]
+        steps = trace["steps"]
+        max_step = len(steps) - 1
+
+        top_decoded = [
+            f"{tokenizer.decode([tid])!r} ({lg:.2f})"
+            for tid, lg in zip(trace["top_token_ids"][:5], trace["top_logits"][:5])
+        ]
+        st.info(f"**Predicted Next Token Candidates:** {' | '.join(top_decoded)}")
+
+        frame_placeholder = st.empty()
+
+        def _render_trace_frame(step_idx: int) -> None:
+            st_data = steps[step_idx]
+            with frame_placeholder.container():
+                k1, k2, k3 = st.columns(3)
+                k1.metric("Execution Stage", st_data["stage"])
+                k2.metric("Residual Norm ||x_t||_2", f"{float(np.linalg.norm(st_data['x_last'])):.2f}")
+                k3.metric("Relative Layer Delta", f"{st_data['residual_delta']:.3f}")
+
+                fig_m, axes = plt.subplots(1, 3, figsize=(13, 3.6))
+
+                axes[0].bar(np.arange(len(st_data["c_vec"])), st_data["c_vec"], color="#2563EB")
+                axes[0].set_ylim(0, 1.15)
+                axes[0].set_title("Control State Vector c_t")
+                axes[0].set_xlabel("Control Register (0..L-1, Halt)")
+                axes[0].set_ylabel("State Amplitude")
+
+                x_slice = st_data["x_last"][:128]
+                axes[1].imshow(x_slice.reshape(8, 16), aspect="auto", cmap="RdBu_r", vmin=-3.0, vmax=3.0)
+                axes[1].set_title("Data State x_t (First 128 Channels)")
+                axes[1].set_xlabel("Channel Col")
+                axes[1].set_ylabel("Channel Row")
+
+                im = axes[2].imshow(st_data["tile_energy_16x16"], aspect="auto", cmap="inferno")
+                axes[2].set_title("16x16 Crossbar Tile Action Energy")
+                axes[2].set_xlabel("Input Tile Col (0..15)")
+                axes[2].set_ylabel("Output Tile Row (0..15)")
+                fig_m.colorbar(im, ax=axes[2], fraction=0.046, pad=0.04)
+
+                plt.tight_layout()
+                st.pyplot(fig_m)
+                plt.close(fig_m)
+
+        if auto_play:
+            for idx_step in range(len(steps)):
+                _render_trace_frame(idx_step)
+                time.sleep(0.22)
+        else:
+            sel_step = st.slider("Scrub VEM Execution Step (Layer 0 -> Halt)", 0, max_step, max_step)
+            _render_trace_frame(sel_step)
 
 if __name__ == "__main__":
     main()
