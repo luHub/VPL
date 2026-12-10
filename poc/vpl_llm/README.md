@@ -6,7 +6,6 @@
 ![VPL-LLM Architecture & Cross-Backend Validation](./results/vpl_llm_architecture_benchmark.png)
 
 
-
 ---
 
 ## Overview
