@@ -1,0 +1,17 @@
+# VPL-LLM v3 — Physical Pin Constraints for Lattice ECP5 ULX3S (LFE5U-85F-6BG381C)
+# Location: poc/vpl_llm_v3/hardware/ulx3s_ecp5.lpf
+
+LOCATE COMP "clk" SITE "G2";
+IOBUF  PORT "clk" PULLMODE=NONE IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk" 25 MHZ;
+
+# Pushbutton BTN1 (active-high reset)
+LOCATE COMP "rst" SITE "R1";
+IOBUF  PORT "rst" PULLMODE=DOWN IO_TYPE=LVCMOS33;
+
+# FTDI USB-Serial UART (FTDI TXD -> FPGA uart_rx, FPGA uart_tx -> FTDI RXD)
+LOCATE COMP "uart_rx" SITE "M1";
+IOBUF  PORT "uart_rx" PULLMODE=UP IO_TYPE=LVCMOS33;
+
+LOCATE COMP "uart_tx" SITE "L4";
+IOBUF  PORT "uart_tx" PULLMODE=UP IO_TYPE=LVCMOS33;

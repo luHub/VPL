@@ -1,0 +1,6 @@
+read_verilog vpl_biased_mac_tile_16x16.v
+read_verilog /home/luhu/workspace/edu/circuits/VPL/poc/vpl_llm_v3/hardware/fpga_uart_top.v
+chparam -set CLKS_PER_BIT 4 fpga_uart_top
+synth_ecp5 -top fpga_uart_top -json fpga_uart_top.json
+stat
+write_verilog -noattr fpga_uart_top_synth.v
