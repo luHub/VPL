@@ -3,7 +3,6 @@
 ![VPL-LLM Architecture & Cross-Backend Validation](results/vpl_llm_architecture_benchmark.png)
 
 > **Status:** Complete Experimental Proof of Concept (Phases 1–8 Verified)  
-> **Author:** Lucio Guerchi  
 > **Location:** `poc/vpl_llm/`
 
 ---
