@@ -3,7 +3,9 @@
 **Status:** Proof of Concept — Validated Across Software, Digital RTL, & Analog SPICE  
 **Location:** `poc/vpl_llm/`
 
-![VPL-LLM Architecture & Cross-Backend Validation](results/vpl_llm_architecture_benchmark.png)
+![VPL-LLM Architecture & Cross-Backend Validation](poc/vpl_llm/results/vpl_llm_architecture_benchmark.png)
+
+
 
 ---
 
