@@ -1,0 +1,38 @@
+* Auto-generated from hardware_ir.json (VPL Phase 3 Analog Backend)
+* Differential Conductance Crossbar + Virtual-Ground Transimpedance Readout
+* Scaling: V_unit = 0.1 V, R_unit = 10000.0 Ohm (G_unit = 1.000000e-04 S)
+
+* --- Differential Input Voltage Sources ---
+Vxp_0 xp_0 0 DC 0.10000000
+Vxn_0 xn_0 0 DC -0.10000000
+Vxp_1 xp_1 0 DC 0.20000000
+Vxn_1 xn_1 0 DC -0.20000000
+
+* --- Differential Conductance Crossbar Array (G+, G-) ---
+Rgp_0_0 xp_0 sum_0 5000.000000
+Rgn_0_0 xn_0 sum_0 1000000000000.000000
+Rgp_0_1 xp_1 sum_0 1000000000000.000000
+Rgn_0_1 xn_1 sum_0 6666.666667
+Rgp_1_0 xp_0 sum_1 20000.000000
+Rgn_1_0 xn_0 sum_1 1000000000000.000000
+Rgp_1_1 xp_1 sum_1 3333.333333
+Rgn_1_1 xn_1 sum_1 1000000000000.000000
+
+* --- Bias Current Injection & Transimpedance Virtual-Ground Readout ---
+Ib_0 0 sum_0 DC 1.000000000000e-05
+Eamp_0 inv_y_0 0 0 sum_0 1e6
+Rfb_0 sum_0 inv_y_0 10000.000000
+Ebuf_0 y_0 0 0 inv_y_0 1.0
+Ib_1 0 sum_1 DC -5.000000000000e-06
+Eamp_1 inv_y_1 0 0 sum_1 1e6
+Rfb_1 sum_1 inv_y_1 10000.000000
+Ebuf_1 y_1 0 0 inv_y_1 1.0
+
+* --- DC Operating Point Analysis ---
+.op
+.control
+run
+print v(y_0) v(y_1)
+quit
+.endc
+.end
