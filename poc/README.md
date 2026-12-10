@@ -1,6 +1,6 @@
 # VPL-LLM Proof-of-Concept Suite (`v1` → `v2` → `v3`)
 
-End-to-end implementation of Lucio Guerchi's **Vector Programming Language (VPL)** formalism (`paper_v13-2_xy1-n6.pdf`) for **zero-training LLM inference** and **multi-paradigm physical hardware lowering** across **Software (VEM)**, **Digital Silicon (Verilog RTL & Lattice ECP5 FPGA Bitstream)**, **Analog Circuits (`ngspice` Differential Conductance Crossbars)**, and **Quantum Circuits (`OpenQASM 3.0` Unitary Block Encoding)**.
+End-to-end implementation of **Vector Programming Language (VPL)** formalism (`paper_v13-2_xy1-n6.pdf`) for **zero-training LLM inference** and **multi-paradigm physical hardware lowering** across **Software (VEM)**, **Digital Silicon (Verilog RTL & Lattice ECP5 FPGA Bitstream)**, **Analog Circuits (`ngspice` Differential Conductance Crossbars)**, and **Quantum Circuits (`OpenQASM 3.0` Unitary Block Encoding)**.
 
 ---
 
