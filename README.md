@@ -40,6 +40,17 @@ In VPL, parallelism requires no threads, locks, or instruction schedulers—it e
 
 ---
 
+## Pretrained LLM Lowering (`poc/vpl_llm` to `vpl_llm_v3`)
+
+Zero-training compilation of `Qwen2.5-0.5B-Instruct` and `SmolLM2-135M/360M` into `float32` VPL affine operators ($V_{t+1} = M_{\text{full}} V_t + c_{\text{full}}$) with Section 2.4 dynamic $C(x_t)$ gating and `16×16` hardware tile lowering:
+
+- **VEM Software (`FP32` CSR):** Direct `.safetensors` loading (`3.81e-06` max error) with KV-cache regions (`~5.76 tok/s` on 135M, `~1.61 tok/s` on 0.5B).
+- **Digital FPGA (`Verilog-2005` + `8N1` UART):** `16×16` `Q7.8` row-serial MAC (`4.90e-03` max error) routed with `Yosys` + `nextpnr-ecp5` onto a Lattice ECP5-85F (`36.95 MHz`, `16` DSPs, `11,684` `LUT4`s).
+- **Analog Crossbar (`ngspice`):** `512`-resistor differential conductance crossbars with DC bias sources (`6.87e-05` max error).
+- **Quantum Circuit (`OpenQASM 3.0`):** Unitary block-encoding dilation (`1.39e-17` statevector parity).
+
+See [`poc/README.md`](poc/README.md) or launch `streamlit run poc/vpl_llm_v3/app_v3.py`.
+
 ## Runnable Demos
 
 ### 1. Trained `micrograd` MLP $\rightarrow$ Digital RTL & Analog Crossbar (`examples/v13/micrograd/micrograd_vem.py`)
@@ -144,6 +155,7 @@ VPL/
 │       ├── v0.0.1                  # Paper v12 (LLMs Involved)
 │       ├── v0.0.2                  # Paper v13 (LLMs Involved)
 │       └── yesGPT                  # Advances with LLMs involved
+├── poc          # VPL-LLM v1-v3, Tri-Backend & ECP5 FPGA
 ├── examples
 │   ├── v12
 │   │   ├── fft8_vem.py             # 8-point FFT -> v13 IR -> Q8.8 Verilog + self-checking TB
