@@ -73,7 +73,7 @@ Conway's Law notes that systems mirror an organization's communication structure
 ### Practical Design Recipes
 * **Avoid early vendor lock-in:** Design for your actual requirements before adopting cloud-vendor patterns.
 * **Write PoCs yourself:** Build early proofs of concept manually so you truly understand the problem space before bringing in AI tools.
-* **Keep learning across domains:** Combine concrete knowledge (physics, electronics, CPUs) with abstract disciplines (math, philosophy, linguistics) so you have richer mental models to draw from.
+* **Keep learning across domains:** Combine concrete knowledge (physics, electronics) with abstract disciplines (math, philosophy, linguistics) so you have richer mental models to draw from.
 * **Question rigid processes:** Adapt methodologies to your current context rather than following outdated rules out of habit.
 
 ---
