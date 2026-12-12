@@ -87,3 +87,7 @@ Conway's Law notes that systems mirror an organization's communication structure
 * **Semantic Noise (`2025-10-16`):** Investigate whether translating constructs like a `while` loop into different physical hardware introduces measurable "semantic noise."
 * **Specialization vs. Generalization (`2025-10-16`):** Treat specialization and generalization not as opposites, but as a breathing cycle—expanding outward for context and contracting inward for depth.
 * **Rethinking `while` Loops (`2025-10-11`):** Examine whether `while` loops can be expressed purely through linear algebra, mapped to physical oscillators, and reasoned about in entirely new ways.
+
+12-2026 How to balance between abstraction and implementation 
+
+While reasoning about how to create a computational model and different implementations got me with  interesting question how to balance between pure abstraction and 
