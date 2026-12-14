@@ -1,0 +1,163 @@
+# poc/vpl_llm_v3/loader/pack_q4.py (Part 1 of 3)
+import json
+import os
+from pathlib import Path
+import numpy as np
+from safetensors import safe_open
+
+
+def quantize_matrix_q4_aligned(weight: np.ndarray) -> bytes:
+    """
+    Packs a 2D float32 matrix [rows, cols] into 32-byte aligned BlockQ4 structs:
+      - scale: uint16 (float16 view) -> 2 bytes
+      - qs:    uint8[16] (32 4-bit nibbles) -> 16 bytes
+      - _pad:  uint8[14] (zeros for 32-byte AVX2/GPU alignment) -> 14 bytes
+    """
+    w = np.ascontiguousarray(weight, dtype=np.float32)
+    rows, cols = w.shape
+    assert cols % 32 == 0, f"Column count ({cols}) must be divisible by 32"
+
+    num_blocks = (rows * cols) // 32
+    blocks = w.reshape(num_blocks, 32)
+
+    # 1. Symmetric quantization scale per 32-element block
+    max_abs = np.max(np.abs(blocks), axis=1)
+    scales_f32 = max_abs / 7.0
+    inv_scales = np.where(scales_f32 > 0.0, 1.0 / scales_f32, 0.0)
+
+    # 2. Quantize to [-8, 7] and shift by +8 into unsigned [0, 15]
+    q = np.rint(blocks * inv_scales[:, None]).astype(np.int8)
+    q = np.clip(q, -8, 7) + 8
+    q_u8 = q.astype(np.uint8)
+
+    # 3. Pack pairs into 16 bytes matching Rust:
+    #    w0 = byte & 0x0F (index 0..15), w1 = byte >> 4 (index 16..31)
+    packed_qs = q_u8[:, :16] | (q_u8[:, 16:] << 4)
+
+    # 4. Assemble exact 32-byte aligned binary buffer
+    out = np.zeros((num_blocks, 32), dtype=np.uint8)
+    scales_u16 = scales_f32.astype(np.float16).view(np.uint16)
+    out[:, 0:2] = scales_u16.view(np.uint8).reshape(num_blocks, 2)
+    out[:, 2:18] = packed_qs
+    # Bytes 18..32 remain 0 (_pad)
+
+    return out.tobytes()
+
+# poc/vpl_llm_v3/loader/pack_q4.py (Part 2 of 3)
+class SafeTensorsReader:
+    """Zero-PyTorch reader supporting both single and sharded safetensors models."""
+
+    def __init__(self, model_dir: Path):
+        self.model_dir = model_dir
+        index_path = model_dir / "model.safetensors.index.json"
+        if index_path.exists():
+            with open(index_path, "r", encoding="utf-8") as f:
+                self.weight_map = json.load(f)["weight_map"]
+        else:
+            single_file = model_dir / "model.safetensors"
+            with safe_open(single_file, framework="numpy") as f:
+                self.weight_map = {k: "model.safetensors" for k in f.keys()}
+
+        self._handles = {}
+
+    def get_tensor(self, name: str) -> np.ndarray | None:
+        if name not in self.weight_map:
+            return None
+        shard_name = self.weight_map[name]
+        if shard_name not in self._handles:
+            self._handles[shard_name] = safe_open(
+                self.model_dir / shard_name, framework="numpy"
+            )
+        return self._handles[shard_name].get_tensor(name).astype(np.float32)
+
+    def close(self):
+        self._handles.clear()
+
+
+def parse_model_config(model_dir: Path) -> dict:
+    with open(model_dir / "config.json", "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+
+    return {
+        "d_model": cfg["hidden_size"],
+        "n_layers": cfg["num_hidden_layers"],
+        "n_heads": cfg["num_attention_heads"],
+        "n_kv_heads": cfg.get("num_key_value_heads", cfg["num_attention_heads"]),
+        "d_ff": cfg["intermediate_size"],
+        "rms_eps": cfg.get("rms_norm_eps", 1e-6),
+        "rope_theta": cfg.get("rope_theta", 1000000.0),
+        "vocab_size": cfg["vocab_size"],
+        "tie_word_embeddings": cfg.get("tie_word_embeddings", False),
+    }
+# poc/vpl_llm_v3/loader/pack_q4.py (Part 3 of 3)
+def export_model_to_vplq4(model_dir: str, output_dir: str):
+    src = Path(model_dir)
+    dst = Path(output_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+
+    meta = parse_model_config(src)
+    reader = SafeTensorsReader(src)
+
+    # Save embeddings & final norms in FP32 for fast token lookup / LM head
+    np.save(dst / "embed_tokens.npy", reader.get_tensor("model.embed_tokens.weight"))
+    np.save(dst / "final_norm.npy", reader.get_tensor("model.norm.weight"))
+
+    lm_head = reader.get_tensor("lm_head.weight")
+    if lm_head is None or meta["tie_word_embeddings"]:
+        lm_head = reader.get_tensor("model.embed_tokens.weight")
+    with open(dst / "lm_head.q4", "wb") as f:
+        f.write(quantize_matrix_q4_aligned(lm_head))
+
+    # Pack all transformer layers
+    has_qkv_bias = False
+    for l in range(meta["n_layers"]):
+        prefix = f"model.layers.{l}"
+        layer_dir = dst / f"layer_{l:02d}"
+        layer_dir.mkdir(exist_ok=True)
+
+        # 1. Norms (FP32)
+        np.save(layer_dir / "attn_norm.npy", reader.get_tensor(f"{prefix}.input_layernorm.weight"))
+        np.save(layer_dir / "ffn_norm.npy", reader.get_tensor(f"{prefix}.post_attention_layernorm.weight"))
+
+        # 2. Q4 Projections
+        proj_map = {
+            "w_q.q4": f"{prefix}.self_attn.q_proj.weight",
+            "w_k.q4": f"{prefix}.self_attn.k_proj.weight",
+            "w_v.q4": f"{prefix}.self_attn.v_proj.weight",
+            "w_o.q4": f"{prefix}.self_attn.o_proj.weight",
+            "w_gate.q4": f"{prefix}.mlp.gate_proj.weight",
+            "w_up.q4": f"{prefix}.mlp.up_proj.weight",
+            "w_down.q4": f"{prefix}.mlp.down_proj.weight",
+        }
+        for out_name, tensor_name in proj_map.items():
+            q4_bytes = quantize_matrix_q4_aligned(reader.get_tensor(tensor_name))
+            with open(layer_dir / out_name, "wb") as f:
+                f.write(q4_bytes)
+
+        # 3. Optional Affine Biases (c_full: present in Qwen/DeepSeek-R1; None in Mistral/Olmo)
+        for b_name, tensor_name in [
+            ("b_q.npy", f"{prefix}.self_attn.q_proj.bias"),
+            ("b_k.npy", f"{prefix}.self_attn.k_proj.bias"),
+            ("b_v.npy", f"{prefix}.self_attn.v_proj.bias"),
+        ]:
+            bias = reader.get_tensor(tensor_name)
+            if bias is not None:
+                has_qkv_bias = True
+                np.save(layer_dir / b_name, bias)
+
+        print(f"Packed layer {l + 1}/{meta['n_layers']}")
+
+    meta["has_qkv_bias"] = has_qkv_bias
+    with open(dst / "vpl_meta.json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+
+    reader.close()
+    print(f"Done! Exported .vplq4 bundle to {dst}")
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 3:
+        print("Usage: python pack_q4.py <hf_model_dir> <output_vplq4_dir>")
+        sys.exit(1)
+    export_model_to_vplq4(sys.argv[1], sys.argv[2])
