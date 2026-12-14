@@ -90,4 +90,6 @@ Conway's Law notes that systems mirror an organization's communication structure
 
 12-2026 How to balance between abstraction and implementation 
 
-While reasoning about how to create a computational model and different implementations got me with  interesting question how to balance between pure abstraction and 
+While reasoning about how to create a computational model and different implementations got me with interesting question how to balance between pure abstraction and a realization. So lets say I use a Symbol to describe a set of possible options. If the symbol the options are too broad, then the symbol does nothing, if the symbol describe a narrowed set then the other options are sorted out... So even the selection of a symbol is an act of balance, a trade off. In VPL, I am going to stop for a while the computational model for now and do some experiments. Later go back to the model. Like an emerging computation model, I would like to have branches of exploration, some of those that will be useful and some that won't.
+
+
