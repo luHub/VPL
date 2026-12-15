@@ -86,6 +86,7 @@ impl RustVEMRuntime {
                 k_buf: vec![0.0; kv_dim],
                 v_buf: vec![0.0; kv_dim],
                 attn_out: vec![0.0; q_dim],
+                scores_buf: vec![0.0; n_heads * max_seq_len],
                 o_proj_buf: vec![0.0; d_model],
                 gate_buf: vec![0.0; d_ff],
                 up_buf: vec![0.0; d_ff],

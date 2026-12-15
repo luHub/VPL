@@ -1,4 +1,5 @@
-use crate::backend::{CpuAvx2Backend, VEMBackend};
+use crate::backend::{axpy_f32_avx2, dot_f32_avx2, CpuAvx2Backend, VEMBackend};
+use rayon::prelude::*;
 
 pub struct ExpertWeights<B: VEMBackend> {
     pub w_gate: B::Matrix,
@@ -65,6 +66,7 @@ pub struct VEMEngine<B: VEMBackend> {
     pub k_buf: B::Vector,
     pub v_buf: B::Vector,
     pub attn_out: B::Vector,
+    pub scores_buf: Vec<f32>, // Pre-allocated [n_heads * max_seq_len] scratch buffer
     pub o_proj_buf: B::Vector,
     pub gate_buf: B::Vector,
     pub up_buf: B::Vector,
@@ -99,11 +101,14 @@ impl VEMEngine<CpuAvx2Backend> {
             }
         }
     }
+
     fn run_gqa_attention(&mut self, layer_idx: usize, pos: usize) {
         let layer = &mut self.layers[layer_idx];
-        let kv_dim = self.n_kv_heads * self.head_dim;
-        let groups = self.n_heads / self.n_kv_heads;
-        let scale = 1.0f32 / (self.head_dim as f32).sqrt();
+        let n_heads = self.n_heads;
+        let head_dim = self.head_dim;
+        let kv_dim = self.n_kv_heads * head_dim;
+        let groups = n_heads / self.n_kv_heads;
+        let scale = 1.0f32 / (head_dim as f32).sqrt();
 
         let cache_offset = pos * kv_dim;
         layer.k_cache[cache_offset..cache_offset + kv_dim].copy_from_slice(&self.k_buf);
@@ -115,50 +120,56 @@ impl VEMEngine<CpuAvx2Backend> {
             0
         };
 
-        self.attn_out.fill(0.0);
-        let mut scores = vec![0.0f32; pos + 1];
+        let max_seq = self.scores_buf.len() / n_heads;
+        let q_buf = &self.q_buf;
+        let k_cache = &layer.k_cache;
+        let v_cache = &layer.v_cache;
+        let attn_sinks = layer.attn_sinks.as_deref();
 
-        for h in 0..self.n_heads {
-            let kv_h = h / groups;
-            let q_head = &self.q_buf[h * self.head_dim..(h + 1) * self.head_dim];
+        // Parallelize across all Q-heads using AVX2 dot products & AXPY accumulation
+        self.attn_out
+            .par_chunks_mut(head_dim)
+            .zip(self.scores_buf.par_chunks_mut(max_seq))
+            .enumerate()
+            .for_each(|(h, (out_head, scores))| {
+                out_head.fill(0.0);
+                let kv_h = h / groups;
+                let q_head = &q_buf[h * head_dim..(h + 1) * head_dim];
 
-            let mut max_score = f32::NEG_INFINITY;
-            for t in start_t..=pos {
-                let k_off = t * kv_dim + kv_h * self.head_dim;
-                let k_head = &layer.k_cache[k_off..k_off + self.head_dim];
-                let dot: f32 = q_head.iter().zip(k_head.iter()).map(|(&q, &k)| q * k).sum();
-                let s = dot * scale;
-                scores[t] = s;
-                if s > max_score {
-                    max_score = s;
+                let mut max_score = f32::NEG_INFINITY;
+                for t in start_t..=pos {
+                    let k_off = t * kv_dim + kv_h * head_dim;
+                    let k_head = &k_cache[k_off..k_off + head_dim];
+                    let dot = unsafe { dot_f32_avx2(q_head, k_head) };
+                    let s = dot * scale;
+                    scores[t] = s;
+                    if s > max_score {
+                        max_score = s;
+                    }
                 }
-            }
 
-            let sink_val = layer.attn_sinks.as_ref().map(|s| s[h]);
-            if let Some(sv) = sink_val {
-                if sv > max_score {
-                    max_score = sv;
+                let sink_val = attn_sinks.map(|s| s[h]);
+                if let Some(sv) = sink_val {
+                    if sv > max_score {
+                        max_score = sv;
+                    }
                 }
-            }
 
-            let mut sum_exp = sink_val.map(|sv| (sv - max_score).exp()).unwrap_or(0.0);
-            for t in start_t..=pos {
-                let e = (scores[t] - max_score).exp();
-                scores[t] = e;
-                sum_exp += e;
-            }
-            let inv_sum = 1.0f32 / sum_exp;
-
-            let out_head = &mut self.attn_out[h * self.head_dim..(h + 1) * self.head_dim];
-            for t in start_t..=pos {
-                let weight = scores[t] * inv_sum;
-                let v_off = t * kv_dim + kv_h * self.head_dim;
-                let v_head = &layer.v_cache[v_off..v_off + self.head_dim];
-                for d in 0..self.head_dim {
-                    out_head[d] += weight * v_head[d];
+                let mut sum_exp = sink_val.map(|sv| (sv - max_score).exp()).unwrap_or(0.0);
+                for t in start_t..=pos {
+                    let e = (scores[t] - max_score).exp();
+                    scores[t] = e;
+                    sum_exp += e;
                 }
-            }
-        }
+                let inv_sum = 1.0f32 / sum_exp;
+
+                for t in start_t..=pos {
+                    let weight = scores[t] * inv_sum;
+                    let v_off = t * kv_dim + kv_h * head_dim;
+                    let v_head = &v_cache[v_off..v_off + head_dim];
+                    unsafe { axpy_f32_avx2(weight, v_head, out_head) };
+                }
+            });
     }
 
     pub fn forward_token(&mut self, v_in: &[f32], pos: usize) -> usize {
@@ -199,7 +210,6 @@ impl VEMEngine<CpuAvx2Backend> {
                     let mut router_logits = vec![0.0f32; num_experts];
                     self.backend.affine_gemv(w_router, num_experts, self.d_model, &self.norm_buf, b_router.as_ref(), &mut router_logits);
 
-                    // Top-K selection first, then softmax across Top-K (matches GptOssTopKRouter)
                     let mut indexed: Vec<(usize, f32)> = router_logits.into_iter().enumerate().collect();
                     indexed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
                     let top = &indexed[..(*top_k).min(num_experts)];
@@ -228,9 +238,7 @@ impl VEMEngine<CpuAvx2Backend> {
 
                         self.backend.affine_gemv(&exp_w.w_down, self.d_model, self.d_ff, &self.ffn_out, exp_w.b_down.as_ref(), &mut self.expert_out);
 
-                        for (dst, &src) in self.o_proj_buf.iter_mut().zip(self.expert_out.iter()) {
-                            *dst += weight * src;
-                        }
+                        unsafe { axpy_f32_avx2(weight, &self.expert_out, &mut self.o_proj_buf) };
                     }
                     self.backend.add_inplace(&mut self.h_curr, &self.o_proj_buf);
                 }
