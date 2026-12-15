@@ -1,26 +1,46 @@
 mod backend;
 mod engine;
 
-use backend::{BlockQ4, CpuAvx2Backend};
-use engine::{TransformerLayer, VEMEngine};
+use backend::{BlockQ4, CpuAvx2Backend, VEMBackend};
+use bytemuck::Zeroable;
+use engine::{ExpertWeights, FfnBlock, TransformerLayer, VEMEngine};
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::prelude::*;
+
+fn bytes_to_aligned_blocks(bytes: &[u8]) -> Vec<BlockQ4> {
+    assert_eq!(bytes.len() % std::mem::size_of::<BlockQ4>(), 0);
+    let count = bytes.len() / std::mem::size_of::<BlockQ4>();
+    let mut blocks = vec![BlockQ4::zeroed(); count];
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            blocks.as_mut_ptr() as *mut u8,
+            bytes.len(),
+        );
+    }
+    blocks
+}
 
 #[pyclass]
 pub struct RustVEMRuntime {
     engine: VEMEngine<CpuAvx2Backend>,
     max_seq_len: usize,
+    vocab_size: usize,
+    final_norm: Option<Vec<f32>>,
+    lm_head_q4: Option<Vec<BlockQ4>>,
+    logits_buf: Vec<f32>,
 }
 
 #[pymethods]
 impl RustVEMRuntime {
     #[new]
-    #[pyo3(signature = (d_model, n_heads, n_kv_heads, d_ff, max_seq_len=8192, rms_eps=1e-6, rope_theta=1000000.0, eps_gate=0.0, min_gate_layer=6, num_threads=0))]
+    #[pyo3(signature = (d_model, n_heads, n_kv_heads, d_ff, vocab_size=151936, max_seq_len=8192, rms_eps=1e-6, rope_theta=1000000.0, eps_gate=0.0, min_gate_layer=6, num_threads=0))]
     fn new(
         d_model: usize,
         n_heads: usize,
         n_kv_heads: usize,
         d_ff: usize,
+        vocab_size: usize,
         max_seq_len: usize,
         rms_eps: f32,
         rope_theta: f32,
@@ -40,6 +60,10 @@ impl RustVEMRuntime {
 
         Ok(Self {
             max_seq_len,
+            vocab_size,
+            final_norm: None,
+            lm_head_q4: None,
+            logits_buf: vec![0.0; vocab_size],
             engine: VEMEngine {
                 backend: CpuAvx2Backend,
                 d_model,
@@ -63,11 +87,21 @@ impl RustVEMRuntime {
                 gate_buf: vec![0.0; d_ff],
                 up_buf: vec![0.0; d_ff],
                 ffn_out: vec![0.0; d_ff],
+                expert_out: vec![0.0; d_model],
             },
         })
     }
 
-    #[pyo3(signature = (attn_norm, w_q, w_k, w_v, w_o, ffn_norm, w_gate, w_up, w_down, b_q=None, b_k=None, b_v=None))]
+    fn set_eps_gate(&mut self, eps_gate: f32) {
+        self.engine.eps_gate = eps_gate;
+    }
+
+    fn set_lm_head(&mut self, final_norm: PyReadonlyArray1<f32>, lm_head_q4: &[u8]) {
+        self.final_norm = Some(final_norm.as_slice().unwrap().to_vec());
+        self.lm_head_q4 = Some(bytes_to_aligned_blocks(lm_head_q4));
+    }
+
+    #[pyo3(signature = (attn_norm, w_q, w_k, w_v, w_o, ffn_norm, w_gate, w_up, w_down, b_q=None, b_k=None, b_v=None, b_o=None))]
     fn add_q4_layer(
         &mut self,
         attn_norm: PyReadonlyArray1<f32>,
@@ -82,38 +116,114 @@ impl RustVEMRuntime {
         b_q: Option<PyReadonlyArray1<f32>>,
         b_k: Option<PyReadonlyArray1<f32>>,
         b_v: Option<PyReadonlyArray1<f32>>,
+        b_o: Option<PyReadonlyArray1<f32>>,
     ) {
         let kv_dim = self.engine.n_kv_heads * self.engine.head_dim;
-        let cast_blocks = |bytes: &[u8]| -> Vec<BlockQ4> {
-            bytemuck::cast_slice::<u8, BlockQ4>(bytes).to_vec()
-        };
-
         self.engine.layers.push(TransformerLayer {
             attn_norm: attn_norm.as_slice().unwrap().to_vec(),
-            w_q: cast_blocks(w_q),
+            w_q: bytes_to_aligned_blocks(w_q),
             b_q: b_q.map(|b| b.as_slice().unwrap().to_vec()),
-            w_k: cast_blocks(w_k),
+            w_k: bytes_to_aligned_blocks(w_k),
             b_k: b_k.map(|b| b.as_slice().unwrap().to_vec()),
-            w_v: cast_blocks(w_v),
+            w_v: bytes_to_aligned_blocks(w_v),
             b_v: b_v.map(|b| b.as_slice().unwrap().to_vec()),
-            w_o: cast_blocks(w_o),
+            w_o: bytes_to_aligned_blocks(w_o),
+            b_o: b_o.map(|b| b.as_slice().unwrap().to_vec()),
             ffn_norm: ffn_norm.as_slice().unwrap().to_vec(),
-            w_gate: cast_blocks(w_gate),
-            w_up: cast_blocks(w_up),
-            w_down: cast_blocks(w_down),
+            ffn: FfnBlock::Dense {
+                w_gate: bytes_to_aligned_blocks(w_gate),
+                w_up: bytes_to_aligned_blocks(w_up),
+                w_down: bytes_to_aligned_blocks(w_down),
+            },
             k_cache: vec![0.0; self.max_seq_len * kv_dim],
             v_cache: vec![0.0; self.max_seq_len * kv_dim],
         });
     }
 
-    fn step<'py>(
+    #[pyo3(signature = (attn_norm, w_q, w_k, w_v, w_o, ffn_norm, w_router, experts_gate, experts_up, experts_down, top_k=4, b_q=None, b_k=None, b_v=None, b_o=None, b_router=None))]
+    fn add_moe_layer(
+        &mut self,
+        attn_norm: PyReadonlyArray1<f32>,
+        w_q: &[u8],
+        w_k: &[u8],
+        w_v: &[u8],
+        w_o: &[u8],
+        ffn_norm: PyReadonlyArray1<f32>,
+        w_router: &[u8],
+        experts_gate: Vec<Vec<u8>>,
+        experts_up: Vec<Vec<u8>>,
+        experts_down: Vec<Vec<u8>>,
+        top_k: usize,
+        b_q: Option<PyReadonlyArray1<f32>>,
+        b_k: Option<PyReadonlyArray1<f32>>,
+        b_v: Option<PyReadonlyArray1<f32>>,
+        b_o: Option<PyReadonlyArray1<f32>>,
+        b_router: Option<PyReadonlyArray1<f32>>,
+    ) {
+        let kv_dim = self.engine.n_kv_heads * self.engine.head_dim;
+        let experts = experts_gate
+            .into_iter()
+            .zip(experts_up.into_iter())
+            .zip(experts_down.into_iter())
+            .map(|((g, u), d)| ExpertWeights {
+                w_gate: bytes_to_aligned_blocks(&g),
+                w_up: bytes_to_aligned_blocks(&u),
+                w_down: bytes_to_aligned_blocks(&d),
+            })
+            .collect();
+
+        self.engine.layers.push(TransformerLayer {
+            attn_norm: attn_norm.as_slice().unwrap().to_vec(),
+            w_q: bytes_to_aligned_blocks(w_q),
+            b_q: b_q.map(|b| b.as_slice().unwrap().to_vec()),
+            w_k: bytes_to_aligned_blocks(w_k),
+            b_k: b_k.map(|b| b.as_slice().unwrap().to_vec()),
+            w_v: bytes_to_aligned_blocks(w_v),
+            b_v: b_v.map(|b| b.as_slice().unwrap().to_vec()),
+            w_o: bytes_to_aligned_blocks(w_o),
+            b_o: b_o.map(|b| b.as_slice().unwrap().to_vec()),
+            ffn_norm: ffn_norm.as_slice().unwrap().to_vec(),
+            ffn: FfnBlock::MoE {
+                w_router: bytes_to_aligned_blocks(w_router),
+                b_router: b_router.map(|b| b.as_slice().unwrap().to_vec()),
+                experts,
+                top_k,
+            },
+            k_cache: vec![0.0; self.max_seq_len * kv_dim],
+            v_cache: vec![0.0; self.max_seq_len * kv_dim],
+        });
+    }
+
+    fn step_no_logits(&mut self, v_in: PyReadonlyArray1<f32>, pos: usize) -> usize {
+        self.engine.forward_token(v_in.as_slice().unwrap(), pos)
+    }
+
+    fn step_logits<'py>(
         &mut self,
         py: Python<'py>,
         v_in: PyReadonlyArray1<f32>,
         pos: usize,
-    ) -> Bound<'py, PyArray1<f32>> {
-        let out = self.engine.forward_token(v_in.as_slice().unwrap(), pos);
-        out.to_vec().into_pyarray_bound(py)
+    ) -> (Bound<'py, PyArray1<f32>>, usize) {
+        let executed_layers = self.engine.forward_token(v_in.as_slice().unwrap(), pos);
+        let norm_w = self.final_norm.as_ref().expect("set_lm_head must be called first");
+        let lm_q4 = self.lm_head_q4.as_ref().expect("set_lm_head must be called first");
+
+        self.engine.backend.rms_norm(
+            &self.engine.h_curr,
+            norm_w,
+            self.engine.rms_eps,
+            &mut self.engine.norm_buf,
+        );
+        self.engine.backend.affine_gemv(
+            lm_q4,
+            self.vocab_size,
+            self.engine.d_model,
+            &self.engine.norm_buf,
+            None,
+            &mut self.logits_buf,
+        );
+
+        (self.logits_buf.clone().into_pyarray(py), executed_layers)
     }
 }
 
@@ -122,3 +232,4 @@ fn vpl_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<RustVEMRuntime>()?;
     Ok(())
 }
+

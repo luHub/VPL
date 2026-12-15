@@ -9,3 +9,5 @@
 *.pdf
 */spatial_computer/night_witch/store/*
 */spatial_computer/sim/learned_skills/*
+models/
+*/target/*

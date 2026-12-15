@@ -2,18 +2,17 @@ use bytemuck::{Pod, Zeroable};
 use half::f16;
 use rayon::prelude::*;
 
-/// 32-byte aligned Q4_0 block (32 weights per block = ~0.56 bytes/param)
-/// Optimal for Intel i7 AVX2 cache lines today and GPU storage buffers later.
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::*;
+
 #[repr(C, align(32))]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct BlockQ4 {
-    pub scale: u16,     // f16 stored as u16 for Pod compatibility
-    pub qs: [u8; 16],   // 32 4-bit nibbles packed into 16 bytes
-    pub _pad: [u8; 14], // Pads struct to exact 32-byte alignment
+    pub scale: u16,
+    pub qs: [u8; 16],
+    pub _pad: [u8; 14],
 }
 
-/// Hardware-agnostic VEM Backend Trait (Zero-cost static dispatch)
-/// Implement `VPLGpuBackend` on this trait later without touching model logic.
 pub trait VEMBackend {
     type Matrix;
     type Vector;
@@ -31,13 +30,53 @@ pub trait VEMBackend {
     fn rms_norm(&self, x: &Self::Vector, weight: &Self::Vector, eps: f32, out: &mut Self::Vector);
     fn swiglu(&self, gate: &Self::Vector, up: &Self::Vector, out: &mut Self::Vector);
     fn add_inplace(&self, dst: &mut Self::Vector, src: &Self::Vector);
-
-    /// Section 2.4 C(x_t) convergence metric: ||h_curr - h_prev||_2 / ||h_curr||_2
     fn relative_diff_norm(&self, h_curr: &Self::Vector, h_prev: &Self::Vector) -> f32;
 }
 
-/// Intel i7 AVX2 + Rayon Multi-Threaded CPU Backend
 pub struct CpuAvx2Backend;
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2", enable = "fma")]
+unsafe fn dot_row_q4_avx2(row_blocks: &[BlockQ4], x: &[f32]) -> f32 {
+    let mut acc = _mm256_setzero_ps();
+    let mask_lo = _mm256_set1_epi32(0x0F);
+    let offset_8 = _mm256_set1_epi32(8);
+
+    for (b_idx, block) in row_blocks.iter().enumerate() {
+        let d = _mm256_set1_ps(f16::from_bits(block.scale).to_f32());
+        let x_ptr = x.as_ptr().add(b_idx * 32);
+
+        // Load 16 packed bytes -> zero-extend first 8 bytes and second 8 bytes to 8x i32
+        let raw_128 = _mm_loadu_si128(block.qs.as_ptr() as *const __m128i);
+        let bytes_lo8 = _mm256_cvtepu8_epi32(raw_128);
+        let bytes_hi8 = _mm256_cvtepu8_epi32(_mm_srli_si128(raw_128, 8));
+
+        // Low nibbles (indices 0..15)
+        let w0_lo = _mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_and_si256(bytes_lo8, mask_lo), offset_8));
+        let w0_hi = _mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_and_si256(bytes_hi8, mask_lo), offset_8));
+
+        // High nibbles (indices 16..31)
+        let w1_lo = _mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_srli_epi32(bytes_lo8, 4), offset_8));
+        let w1_hi = _mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_srli_epi32(bytes_hi8, 4), offset_8));
+
+        // 4 x 8-wide FMA dot products for all 32 elements in one block
+        let mut b_acc = _mm256_mul_ps(w0_lo, _mm256_loadu_ps(x_ptr));
+        b_acc = _mm256_fmadd_ps(w0_hi, _mm256_loadu_ps(x_ptr.add(8)), b_acc);
+        b_acc = _mm256_fmadd_ps(w1_lo, _mm256_loadu_ps(x_ptr.add(16)), b_acc);
+        b_acc = _mm256_fmadd_ps(w1_hi, _mm256_loadu_ps(x_ptr.add(24)), b_acc);
+
+        acc = _mm256_fmadd_ps(b_acc, d, acc);
+    }
+
+    // Horizontal sum of 8 f32 lanes
+    let hi128 = _mm256_extractf128_ps(acc, 1);
+    let lo128 = _mm256_castps256_ps128(acc);
+    let sum128 = _mm_add_ps(lo128, hi128);
+    let shuf = _mm_movehdup_ps(sum128);
+    let sums = _mm_add_ps(sum128, shuf);
+    let shuf2 = _mm_movehl_ps(sums, sums);
+    _mm_cvtss_f32(_mm_add_ss(sums, shuf2))
+}
 
 impl VEMBackend for CpuAvx2Backend {
     type Matrix = Vec<BlockQ4>;
@@ -53,29 +92,21 @@ impl VEMBackend for CpuAvx2Backend {
         out: &mut Self::Vector,
     ) {
         let blocks_per_row = cols / 32;
-        out.par_iter_mut().enumerate().for_each(|(r, out_val)| {
-            let row_blocks = &m[r * blocks_per_row..(r + 1) * blocks_per_row];
-            let mut sum = 0.0f32;
+        out.par_chunks_mut(64)
+            .enumerate()
+            .for_each(|(chunk_idx, out_chunk)| {
+                let start_row = chunk_idx * 64;
+                for (offset, out_val) in out_chunk.iter_mut().enumerate() {
+                    let r = start_row + offset;
+                    let row_blocks = &m[r * blocks_per_row..(r + 1) * blocks_per_row];
 
-            for (b_idx, block) in row_blocks.iter().enumerate() {
-                let d = f16::from_bits(block.scale).to_f32();
-                let x_slice = &x[b_idx * 32..(b_idx + 1) * 32];
-                let mut block_sum = 0.0f32;
-
-                // Auto-vectorizes cleanly to AVX2 FMA instructions
-                for i in 0..16 {
-                    let byte = block.qs[i];
-                    let w0 = ((byte & 0x0F) as i8 - 8) as f32;
-                    let w1 = ((byte >> 4) as i8 - 8) as f32;
-                    block_sum += w0 * x_slice[i] + w1 * x_slice[i + 16];
+                    let sum = unsafe { dot_row_q4_avx2(row_blocks, x) };
+                    *out_val = match c {
+                        Some(bias) => sum + bias[r],
+                        None => sum,
+                    };
                 }
-                sum += block_sum * d;
-            }
-            *out_val = match c {
-                Some(bias) => sum + bias[r],
-                None => sum,
-            };
-        });
+            });
     }
 
     fn rms_norm(&self, x: &Self::Vector, weight: &Self::Vector, eps: f32, out: &mut Self::Vector) {
