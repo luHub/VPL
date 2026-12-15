@@ -13,17 +13,17 @@ MXFP4_E2M1_LUT = np.array(
 )
 
 def unpack_mxfp4_to_f32(blocks_u8: np.ndarray, scales_u8: np.ndarray) -> np.ndarray:
-    """Unpacks OCP MXFP4 (_blocks U8 + _scales E8M0 U8) into contiguous float32."""
+    """Unpacks OCP MXFP4 (_blocks U8 + _scales E8M0 U8) with interleaved even/odd nibbles."""
     lo = MXFP4_E2M1_LUT[blocks_u8 & 0x0F]
     hi = MXFP4_E2M1_LUT[blocks_u8 >> 4]
-    vals = np.concatenate([lo, hi], axis=-1)
+    vals = np.stack([lo, hi], axis=-1).reshape(*blocks_u8.shape[:-1], 32)
 
     scales_f32 = np.ldexp(1.0, scales_u8.astype(np.int32) - 127).astype(np.float32)
     unpacked = vals * scales_f32[..., None]
     return unpacked.reshape(*blocks_u8.shape[:-2], -1)
 
 def quantize_matrix_q4_aligned(weight: np.ndarray) -> bytes:
-    """Packs a 2D float32 matrix [rows, cols] into 32-byte aligned BlockQ4 structs."""
+    """Packs a 2D float32 matrix [rows, cols] into compact 18-byte BlockQ4 structs (2B scale + 16B qs)."""
     w = np.ascontiguousarray(weight, dtype=np.float32)
     if w.ndim != 2:
         raise ValueError(f"Expected 2D matrix for Q4 quantization, got shape {w.shape}")
@@ -36,7 +36,8 @@ def quantize_matrix_q4_aligned(weight: np.ndarray) -> bytes:
 
     max_abs = np.max(np.abs(blocks), axis=1)
     scales_f32 = max_abs / 7.0
-    inv_scales = np.where(scales_f32 > 0.0, 1.0 / scales_f32, 0.0)
+    inv_scales = np.zeros_like(scales_f32)
+    np.divide(1.0, scales_f32, out=inv_scales, where=scales_f32 > 0.0)
 
     q = np.rint(blocks * inv_scales[:, None]).astype(np.int8)
     q = np.clip(q, -8, 7) + 8
@@ -44,7 +45,7 @@ def quantize_matrix_q4_aligned(weight: np.ndarray) -> bytes:
 
     packed_qs = q_u8[:, :16] | (q_u8[:, 16:] << 4)
 
-    out = np.zeros((num_blocks, 32), dtype=np.uint8)
+    out = np.zeros((num_blocks, 18), dtype=np.uint8)
     scales_u16 = scales_f32.astype(np.float16).view(np.uint16)
     out[:, 0:2] = scales_u16.view(np.uint8).reshape(num_blocks, 2)
     out[:, 2:18] = packed_qs
@@ -113,17 +114,25 @@ class SafeTensorsReader:
 
 def parse_model_config(model_dir: Path) -> dict:
     with open(model_dir / "config.json", "r", encoding="utf-8") as f:
-        cfg = json.load(f)
+        root_cfg = json.load(f)
 
+    cfg = root_cfg.get("text_config", root_cfg)
     num_experts = cfg.get("num_local_experts", cfg.get("num_experts", 0))
+    d_model = cfg["hidden_size"]
+    n_heads = cfg["num_attention_heads"]
+
     return {
-        "d_model": cfg["hidden_size"],
+        "model_type": cfg.get("model_type", "llama"),
+        "d_model": d_model,
         "n_layers": cfg["num_hidden_layers"],
-        "n_heads": cfg["num_attention_heads"],
-        "n_kv_heads": cfg.get("num_key_value_heads", cfg["num_attention_heads"]),
+        "n_heads": n_heads,
+        "n_kv_heads": cfg.get("num_key_value_heads", n_heads),
+        "head_dim": cfg.get("head_dim", d_model // n_heads),
         "d_ff": cfg["intermediate_size"],
         "rms_eps": cfg.get("rms_norm_eps", 1e-6),
         "rope_theta": cfg.get("rope_theta", 1000000.0),
+        "sliding_window": cfg.get("sliding_window", 0),
+        "layer_types": cfg.get("layer_types", []),
         "vocab_size": cfg["vocab_size"],
         "tie_word_embeddings": cfg.get("tie_word_embeddings", False),
         "is_moe": num_experts > 0,
@@ -139,17 +148,20 @@ def export_model_to_vplq4(model_dir: str, output_dir: str):
     meta = parse_model_config(src)
     reader = SafeTensorsReader(src)
 
-    embed = reader.get_tensor("model.embed_tokens.weight").reshape(meta["vocab_size"], meta["d_model"])
-    np.save(dst / "embed_tokens.npy", embed)
-    np.save(dst / "final_norm.npy", reader.get_tensor("model.norm.weight"))
+    lm_prefix = "language_model." if "language_model.model.embed_tokens.weight" in reader.weight_map else ""
 
-    lm_head = reader.get_tensor("lm_head.weight")
+    embed = reader.get_tensor(f"{lm_prefix}model.embed_tokens.weight").reshape(meta["vocab_size"], meta["d_model"])
+    np.save(dst / "embed_tokens.npy", embed.astype(np.float16))
+    np.save(dst / "final_norm.npy", reader.get_tensor(f"{lm_prefix}model.norm.weight"))
+
+    lm_head = reader.get_tensor(f"{lm_prefix}lm_head.weight")
     lm_head = embed if (lm_head is None or meta["tie_word_embeddings"]) else lm_head.reshape(meta["vocab_size"], meta["d_model"])
     with open(dst / "lm_head.q4", "wb") as f:
         f.write(quantize_matrix_q4_aligned(lm_head))
+    del embed, lm_head
 
     for l in range(meta["n_layers"]):
-        prefix = f"model.layers.{l}"
+        prefix = f"{lm_prefix}model.layers.{l}"
         layer_dir = dst / f"layer_{l:02d}"
         layer_dir.mkdir(exist_ok=True)
 
@@ -174,6 +186,10 @@ def export_model_to_vplq4(model_dir: str, output_dir: str):
             if bias is not None:
                 np.save(layer_dir / b_file, bias)
 
+        sinks = reader.get_tensor(f"{prefix}.self_attn.sinks")
+        if sinks is not None:
+            np.save(layer_dir / "attn_sinks.npy", sinks)
+
         if meta["is_moe"]:
             router_w = reader.get_tensor(f"{prefix}.mlp.router.weight")
             if router_w is None:
@@ -186,11 +202,15 @@ def export_model_to_vplq4(model_dir: str, output_dir: str):
 
             stacked_gate_up = reader.get_tensor(f"{prefix}.mlp.experts.gate_up_proj")
             stacked_down = reader.get_tensor(f"{prefix}.mlp.experts.down_proj")
+            stacked_gu_bias = reader.get_tensor(f"{prefix}.mlp.experts.gate_up_proj_bias")
+            stacked_d_bias = reader.get_tensor(f"{prefix}.mlp.experts.down_proj_bias")
 
             for e in range(meta["num_experts"]):
                 if stacked_gate_up is not None:
-                    g_w, u_w = np.split(stacked_gate_up[e].T, 2, axis=0)
-                    d_w = stacked_down[e].T
+                    # Shape is already [out_features=5760, in_features=2880] -> no transpose needed
+                    gu = stacked_gate_up[e]
+                    g_w, u_w = gu[0::2], gu[1::2]
+                    d_w = stacked_down[e]
                 else:
                     g_w = reader.get_tensor(f"{prefix}.mlp.experts.{e}.gate_proj.weight")
                     u_w = reader.get_tensor(f"{prefix}.mlp.experts.{e}.up_proj.weight")
@@ -199,6 +219,13 @@ def export_model_to_vplq4(model_dir: str, output_dir: str):
                 (layer_dir / f"exp_{e:02d}_gate.q4").write_bytes(quantize_matrix_q4_aligned(g_w))
                 (layer_dir / f"exp_{e:02d}_up.q4").write_bytes(quantize_matrix_q4_aligned(u_w))
                 (layer_dir / f"exp_{e:02d}_down.q4").write_bytes(quantize_matrix_q4_aligned(d_w))
+
+                if stacked_gu_bias is not None:
+                    gb, ub = stacked_gu_bias[e][0::2], stacked_gu_bias[e][1::2]
+                    np.save(layer_dir / f"exp_{e:02d}_gate_bias.npy", gb)
+                    np.save(layer_dir / f"exp_{e:02d}_up_bias.npy", ub)
+                if stacked_d_bias is not None:
+                    np.save(layer_dir / f"exp_{e:02d}_down_bias.npy", stacked_d_bias[e])
         else:
             for w_file, t_name in [
                 ("w_gate.q4", f"{prefix}.mlp.gate_proj.weight"),
@@ -220,5 +247,4 @@ if __name__ == "__main__":
         print("Usage: python pack_q4.py <hf_model_dir> <output_vplq4_dir>")
         sys.exit(1)
     export_model_to_vplq4(sys.argv[1], sys.argv[2])
-
 

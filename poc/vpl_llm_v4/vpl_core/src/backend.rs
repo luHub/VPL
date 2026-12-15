@@ -5,12 +5,13 @@ use rayon::prelude::*;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
-#[repr(C, align(32))]
+/// Compact 18-byte Q4_0 block (32 weights per block = 0.5625 bytes/param)
+/// Eliminates 14-byte padding so 20B-24B models fit comfortably inside 24 GB RAM.
+#[repr(C, packed)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct BlockQ4 {
-    pub scale: u16,
-    pub qs: [u8; 16],
-    pub _pad: [u8; 14],
+    pub scale: u16,   // f16 scale stored as u16
+    pub qs: [u8; 16], // 32 4-bit nibbles packed into 16 bytes
 }
 
 pub trait VEMBackend {
@@ -43,11 +44,14 @@ unsafe fn dot_row_q4_avx2(row_blocks: &[BlockQ4], x: &[f32]) -> f32 {
     let offset_8 = _mm256_set1_epi32(8);
 
     for (b_idx, block) in row_blocks.iter().enumerate() {
-        let d = _mm256_set1_ps(f16::from_bits(block.scale).to_f32());
+        // Read packed u16 safely without unaligned reference UB
+        let scale_bits = std::ptr::addr_of!(block.scale).read_unaligned();
+        let d = _mm256_set1_ps(f16::from_bits(scale_bits).to_f32());
         let x_ptr = x.as_ptr().add(b_idx * 32);
 
-        // Load 16 packed bytes -> zero-extend first 8 bytes and second 8 bytes to 8x i32
-        let raw_128 = _mm_loadu_si128(block.qs.as_ptr() as *const __m128i);
+        // Unaligned 128-bit load of the 16 packed nibble bytes
+        let qs_ptr = std::ptr::addr_of!(block.qs) as *const __m128i;
+        let raw_128 = _mm_loadu_si128(qs_ptr);
         let bytes_lo8 = _mm256_cvtepu8_epi32(raw_128);
         let bytes_hi8 = _mm256_cvtepu8_epi32(_mm_srli_si128(raw_128, 8));
 

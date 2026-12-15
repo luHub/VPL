@@ -5,13 +5,13 @@ import numpy as np
 import vpl_core
 
 class VPLRustEngine:
-    """Drop-in VEM runtime supporting both Dense (Qwen/Mistral) and MoE (gpt-oss-20B) models."""
+    """Drop-in VEM runtime supporting Dense (Qwen/Mistral) and MoE (gpt-oss-20B) models."""
 
     def __init__(
         self,
         vplq4_dir: str,
         max_seq_len: int = 4096,
-        eps_gate: float = 1e-3,
+        eps_gate: float = 0.0,
         min_gate_layer: int = 18,
         num_threads: int = 4,  # Matched to Intel i7-4870HQ 4 physical cores
     ):
@@ -25,32 +25,44 @@ class VPLRustEngine:
         final_norm = np.load(self.bundle_dir / "final_norm.npy")
         lm_head_q4 = (self.bundle_dir / "lm_head.q4").read_bytes()
 
+        is_gpt_oss = self.meta.get("model_type") == "gpt_oss"
+
         self.rust_rt = vpl_core.RustVEMRuntime(
             d_model=self.meta["d_model"],
             n_heads=self.meta["n_heads"],
             n_kv_heads=self.meta["n_kv_heads"],
             d_ff=self.meta["d_ff"],
+            head_dim=self.meta.get("head_dim", 0),
             vocab_size=self.meta["vocab_size"],
             max_seq_len=max_seq_len,
             rms_eps=self.meta["rms_eps"],
             rope_theta=self.meta["rope_theta"],
+            use_yarn=is_gpt_oss,
             eps_gate=eps_gate,
             min_gate_layer=min_gate_layer,
             num_threads=num_threads,
         )
         self.rust_rt.set_lm_head(final_norm, lm_head_q4)
-        self._load_all_layers()
+        del final_norm, lm_head_q4
+        self._load_all_layers(is_gpt_oss)
 
     def reset_cache(self):
         self.cache_pos = 0
 
-    def _load_all_layers(self):
+    def _get_embed(self, token_id: int) -> np.ndarray:
+        return np.ascontiguousarray(self.embed_tokens[token_id], dtype=np.float32)
+
+    def _load_all_layers(self, is_gpt_oss: bool):
         is_moe = self.meta.get("is_moe", False)
         num_experts = self.meta.get("num_experts", 0)
         top_k = self.meta.get("top_k", 4)
+        layer_types = self.meta.get("layer_types", [])
+        sw_size = self.meta.get("sliding_window", 0)
 
         for l in range(self.meta["n_layers"]):
             ldir = self.bundle_dir / f"layer_{l:02d}"
+            layer_sw = sw_size if (l < len(layer_types) and layer_types[l] == "sliding_attention") else 0
+
             common = dict(
                 attn_norm=np.load(ldir / "attn_norm.npy"),
                 w_q=(ldir / "w_q.q4").read_bytes(),
@@ -62,6 +74,8 @@ class VPLRustEngine:
                 b_k=np.load(ldir / "b_k.npy") if (ldir / "b_k.npy").exists() else None,
                 b_v=np.load(ldir / "b_v.npy") if (ldir / "b_v.npy").exists() else None,
                 b_o=np.load(ldir / "b_o.npy") if (ldir / "b_o.npy").exists() else None,
+                attn_sinks=np.load(ldir / "attn_sinks.npy") if (ldir / "attn_sinks.npy").exists() else None,
+                sliding_window=layer_sw,
             )
 
             if is_moe:
@@ -70,6 +84,11 @@ class VPLRustEngine:
                 experts_down = [(ldir / f"exp_{e:02d}_down.q4").read_bytes() for e in range(num_experts)]
                 b_router = np.load(ldir / "b_router.npy") if (ldir / "b_router.npy").exists() else None
 
+                has_exp_bias = (ldir / "exp_00_gate_bias.npy").exists()
+                exp_gb = [np.load(ldir / f"exp_{e:02d}_gate_bias.npy").tolist() for e in range(num_experts)] if has_exp_bias else None
+                exp_ub = [np.load(ldir / f"exp_{e:02d}_up_bias.npy").tolist() for e in range(num_experts)] if has_exp_bias else None
+                exp_db = [np.load(ldir / f"exp_{e:02d}_down_bias.npy").tolist() for e in range(num_experts)] if has_exp_bias else None
+
                 self.rust_rt.add_moe_layer(
                     **common,
                     w_router=(ldir / "w_router.q4").read_bytes(),
@@ -77,7 +96,11 @@ class VPLRustEngine:
                     experts_up=experts_up,
                     experts_down=experts_down,
                     top_k=top_k,
+                    is_gpt_oss=is_gpt_oss,
                     b_router=b_router,
+                    experts_gate_bias=exp_gb,
+                    experts_up_bias=exp_ub,
+                    experts_down_bias=exp_db,
                 )
             else:
                 self.rust_rt.add_q4_layer(
@@ -86,11 +109,26 @@ class VPLRustEngine:
                     w_up=(ldir / "w_up.q4").read_bytes(),
                     w_down=(ldir / "w_down.q4").read_bytes(),
                 )
+
     def forward_logits(self, token_id: int, pos: int) -> tuple[np.ndarray, int]:
-        return self.rust_rt.step_logits(self.embed_tokens[token_id], pos)
+        return self.rust_rt.step_logits(self._get_embed(token_id), pos)
 
     @staticmethod
-    def sample_token(logits: np.ndarray, temperature: float = 0.7, top_p: float = 0.9) -> int:
+    def sample_token(
+        logits: np.ndarray,
+        temperature: float = 0.7,
+        top_p: float = 0.9,
+        recent_ids: list[int] | None = None,
+        rep_penalty: float = 1.12,
+    ) -> int:
+        logits = logits.copy()
+        if recent_ids and rep_penalty != 1.0:
+            for tid in set(recent_ids[-64:]):
+                if logits[tid] > 0:
+                    logits[tid] /= rep_penalty
+                else:
+                    logits[tid] *= rep_penalty
+
         if temperature <= 1e-5:
             return int(np.argmax(logits))
         scaled = logits / temperature
@@ -119,23 +157,30 @@ class VPLRustEngine:
         if self.cache_pos + len(new_prompt_ids) + max_new_tokens >= self.max_seq_len:
             self.reset_cache()
 
-        # 1. Fast prefill: skip vocabulary projection on non-final prompt tokens
         prefill_start = time.perf_counter()
         for tid in new_prompt_ids[:-1]:
-            self.rust_rt.step_no_logits(self.embed_tokens[tid], self.cache_pos)
+            self.rust_rt.step_no_logits(self._get_embed(tid), self.cache_pos)
             self.cache_pos += 1
         logits, layers_used = self.forward_logits(new_prompt_ids[-1], self.cache_pos)
         self.cache_pos += 1
         prefill_ms = (time.perf_counter() - prefill_start) * 1000.0
 
-        # 2. Autoregressive decode loop tracking running average of executed layers
         gen_start = time.perf_counter()
         total_layers = 0
+        generated_ids: list[int] = []
+
         for step_idx in range(max_new_tokens):
             total_layers += layers_used
             avg_layers = total_layers / (step_idx + 1)
 
-            next_id = self.sample_token(logits, temperature=temperature, top_p=top_p)
+            next_id = self.sample_token(
+                logits,
+                temperature=temperature,
+                top_p=top_p,
+                recent_ids=generated_ids,
+                rep_penalty=1.12,
+            )
+            generated_ids.append(next_id)
             elapsed = time.perf_counter() - gen_start
             tps = (step_idx + 1) / max(elapsed, 1e-6)
 
