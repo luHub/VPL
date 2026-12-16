@@ -143,8 +143,8 @@ impl RustVEMRuntime {
                 w_up: bytes_to_aligned_blocks(w_up),
                 w_down: bytes_to_aligned_blocks(w_down),
             },
-            k_cache: vec![0.0; self.max_seq_len * kv_dim],
-            v_cache: vec![0.0; self.max_seq_len * kv_dim],
+            k_cache: vec![0u16; self.max_seq_len * kv_dim],
+            v_cache: vec![0u16; self.max_seq_len * kv_dim],
         });
     }
 
@@ -209,8 +209,8 @@ impl RustVEMRuntime {
                 top_k,
                 is_gpt_oss,
             },
-            k_cache: vec![0.0; self.max_seq_len * kv_dim],
-            v_cache: vec![0.0; self.max_seq_len * kv_dim],
+            k_cache: vec![0u16; self.max_seq_len * kv_dim],
+            v_cache: vec![0u16; self.max_seq_len * kv_dim],
         });
     }
 

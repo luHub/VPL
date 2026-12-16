@@ -5,7 +5,23 @@ from pathlib import Path
 import numpy as np
 from safetensors import safe_open
 
-# Standard OCP MXFP4 (E2M1) 16-entry lookup table
+def _build_fp8_e4m3fn_lut() -> np.ndarray:
+    """Builds exact 256-entry float32 lookup table for OCP float8_e4m3fn (1-4-3, bias=7)."""
+    lut = np.zeros(256, dtype=np.float32)
+    for b in range(256):
+        s = -1.0 if (b & 0x80) else 1.0
+        e = (b >> 3) & 0x0F
+        m = b & 0x07
+        if e == 15 and m == 7:
+            lut[b] = np.nan
+        elif e == 0:
+            lut[b] = s * (m / 8.0) * (2.0 ** -6)
+        else:
+            lut[b] = s * (1.0 + m / 8.0) * (2.0 ** (e - 7))
+    return lut
+
+FP8_E4M3_LUT = _build_fp8_e4m3fn_lut()
+
 MXFP4_E2M1_LUT = np.array(
     [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0,
      -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0],
@@ -53,7 +69,7 @@ def quantize_matrix_q4_aligned(weight: np.ndarray) -> bytes:
     return out.tobytes()
 
 class SafeTensorsReader:
-    """Zero-PyTorch reader supporting BF16, FP16, FP32, and official MXFP4 safetensors."""
+    """Zero-PyTorch reader supporting BF16, FP16, FP32, F8_E4M3, and MXFP4 safetensors."""
 
     def __init__(self, model_dir: Path):
         self.model_dir = model_dir
@@ -84,11 +100,24 @@ class SafeTensorsReader:
         handle = self._handles[shard_name]
         tensor_slice = handle.get_slice(name)
         shape = tuple(tensor_slice.get_shape())
+        dtype = tensor_slice.get_dtype()
 
-        if tensor_slice.get_dtype() == "BF16":
+        if dtype == "BF16":
             raw_bytes = self._read_raw_bytes(self.model_dir / shard_name, name)
             raw_u16 = np.frombuffer(raw_bytes, dtype=np.uint16).reshape(shape)
             return (raw_u16.astype(np.uint32) << 16).view(np.float32)
+
+        if dtype == "F8_E4M3":
+            raw_bytes = self._read_raw_bytes(self.model_dir / shard_name, name)
+            raw_u8 = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(shape)
+            w = FP8_E4M3_LUT[raw_u8]
+            scale_inv = self.get_tensor(f"{name}_scale_inv")
+            if scale_inv is not None:
+                return w * scale_inv
+            weight_scale = self.get_tensor(f"{name}_scale")
+            if weight_scale is not None:
+                return w * weight_scale
+            return w
 
         return handle.get_tensor(name).astype(np.float32).reshape(shape)
 
@@ -207,7 +236,6 @@ def export_model_to_vplq4(model_dir: str, output_dir: str):
 
             for e in range(meta["num_experts"]):
                 if stacked_gate_up is not None:
-                    # Shape is already [out_features=5760, in_features=2880] -> no transpose needed
                     gu = stacked_gate_up[e]
                     g_w, u_w = gu[0::2], gu[1::2]
                     d_w = stacked_down[e]

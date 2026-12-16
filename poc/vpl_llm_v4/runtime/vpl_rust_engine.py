@@ -1,3 +1,4 @@
+import gc
 import json
 import time
 from pathlib import Path
@@ -5,12 +6,12 @@ import numpy as np
 import vpl_core
 
 class VPLRustEngine:
-    """Drop-in VEM runtime supporting Dense (Qwen/Mistral) and MoE (gpt-oss-20B) models."""
+    """Drop-in VEM runtime supporting Dense (Qwen/Mistral/Devstral) and MoE (gpt-oss-20B) models."""
 
     def __init__(
         self,
         vplq4_dir: str,
-        max_seq_len: int = 4096,
+        max_seq_len: int = 2048,
         eps_gate: float = 0.0,
         min_gate_layer: int = 18,
         num_threads: int = 4,  # Matched to Intel i7-4870HQ 4 physical cores
@@ -19,9 +20,14 @@ class VPLRustEngine:
         with open(self.bundle_dir / "vpl_meta.json", "r", encoding="utf-8") as f:
             self.meta = json.load(f)
 
+        # Cap context at 1536 on >=24B dense models (d_model >= 5120) to keep ~6 GB RAM headroom
+        if self.meta.get("d_model", 0) >= 5120 and max_seq_len > 1536:
+            max_seq_len = 1536
+
         self.max_seq_len = max_seq_len
         self.cache_pos = 0
-        self.embed_tokens = np.load(self.bundle_dir / "embed_tokens.npy")
+        # Memory-map embed_tokens.npy from SSD instead of holding 1.3-2.3 GB in RAM
+        self.embed_tokens = np.load(self.bundle_dir / "embed_tokens.npy", mmap_mode="r")
         final_norm = np.load(self.bundle_dir / "final_norm.npy")
         lm_head_q4 = (self.bundle_dir / "lm_head.q4").read_bytes()
 
@@ -45,6 +51,7 @@ class VPLRustEngine:
         self.rust_rt.set_lm_head(final_norm, lm_head_q4)
         del final_norm, lm_head_q4
         self._load_all_layers(is_gpt_oss)
+        gc.collect()
 
     def reset_cache(self):
         self.cache_pos = 0
@@ -109,7 +116,6 @@ class VPLRustEngine:
                     w_up=(ldir / "w_up.q4").read_bytes(),
                     w_down=(ldir / "w_down.q4").read_bytes(),
                 )
-
     def forward_logits(self, token_id: int, pos: int) -> tuple[np.ndarray, int]:
         return self.rust_rt.step_logits(self._get_embed(token_id), pos)
 
@@ -119,7 +125,7 @@ class VPLRustEngine:
         temperature: float = 0.7,
         top_p: float = 0.9,
         recent_ids: list[int] | None = None,
-        rep_penalty: float = 1.12,
+        rep_penalty: float = 1.03,
     ) -> int:
         logits = logits.copy()
         if recent_ids and rep_penalty != 1.0:
@@ -178,7 +184,7 @@ class VPLRustEngine:
                 temperature=temperature,
                 top_p=top_p,
                 recent_ids=generated_ids,
-                rep_penalty=1.12,
+                rep_penalty=1.03,
             )
             generated_ids.append(next_id)
             elapsed = time.perf_counter() - gen_start

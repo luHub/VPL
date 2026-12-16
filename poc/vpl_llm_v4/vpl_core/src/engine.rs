@@ -1,4 +1,5 @@
 use crate::backend::{axpy_f32_avx2, dot_f32_avx2, CpuAvx2Backend, VEMBackend};
+use half::f16;
 use rayon::prelude::*;
 
 pub struct ExpertWeights<B: VEMBackend> {
@@ -41,8 +42,9 @@ pub struct TransformerLayer<B: VEMBackend> {
     pub ffn_norm: B::Vector,
     pub ffn: FfnBlock<B>,
 
-    pub k_cache: Vec<f32>,
-    pub v_cache: Vec<f32>,
+    // Compact FP16 (u16) KV-cache: cuts KV-cache RAM footprint by 50%
+    pub k_cache: Vec<u16>,
+    pub v_cache: Vec<u16>,
 }
 
 pub struct VEMEngine<B: VEMBackend> {
@@ -66,7 +68,7 @@ pub struct VEMEngine<B: VEMBackend> {
     pub k_buf: B::Vector,
     pub v_buf: B::Vector,
     pub attn_out: B::Vector,
-    pub scores_buf: Vec<f32>, // Pre-allocated [n_heads * max_seq_len] scratch buffer
+    pub scores_buf: Vec<f32>,
     pub o_proj_buf: B::Vector,
     pub gate_buf: B::Vector,
     pub up_buf: B::Vector,
@@ -110,9 +112,12 @@ impl VEMEngine<CpuAvx2Backend> {
         let groups = n_heads / self.n_kv_heads;
         let scale = 1.0f32 / (head_dim as f32).sqrt();
 
+        // Store K and V into compact u16 (FP16) cache
         let cache_offset = pos * kv_dim;
-        layer.k_cache[cache_offset..cache_offset + kv_dim].copy_from_slice(&self.k_buf);
-        layer.v_cache[cache_offset..cache_offset + kv_dim].copy_from_slice(&self.v_buf);
+        for d in 0..kv_dim {
+            layer.k_cache[cache_offset + d] = f16::from_f32(self.k_buf[d]).to_bits();
+            layer.v_cache[cache_offset + d] = f16::from_f32(self.v_buf[d]).to_bits();
+        }
 
         let start_t = if layer.sliding_window > 0 {
             (pos + 1).saturating_sub(layer.sliding_window)
@@ -126,7 +131,6 @@ impl VEMEngine<CpuAvx2Backend> {
         let v_cache = &layer.v_cache;
         let attn_sinks = layer.attn_sinks.as_deref();
 
-        // Parallelize across all Q-heads using AVX2 dot products & AXPY accumulation
         self.attn_out
             .par_chunks_mut(head_dim)
             .zip(self.scores_buf.par_chunks_mut(max_seq))
@@ -136,11 +140,17 @@ impl VEMEngine<CpuAvx2Backend> {
                 let kv_h = h / groups;
                 let q_head = &q_buf[h * head_dim..(h + 1) * head_dim];
 
+                // Stack-allocated head scratch buffer (up to head_dim=256)
+                let mut kv_head_f32 = [0.0f32; 256];
+                let kv_slice = &mut kv_head_f32[..head_dim];
+
                 let mut max_score = f32::NEG_INFINITY;
                 for t in start_t..=pos {
                     let k_off = t * kv_dim + kv_h * head_dim;
-                    let k_head = &k_cache[k_off..k_off + head_dim];
-                    let dot = unsafe { dot_f32_avx2(q_head, k_head) };
+                    for d in 0..head_dim {
+                        kv_slice[d] = f16::from_bits(k_cache[k_off + d]).to_f32();
+                    }
+                    let dot = unsafe { dot_f32_avx2(q_head, kv_slice) };
                     let s = dot * scale;
                     scores[t] = s;
                     if s > max_score {
@@ -166,8 +176,10 @@ impl VEMEngine<CpuAvx2Backend> {
                 for t in start_t..=pos {
                     let weight = scores[t] * inv_sum;
                     let v_off = t * kv_dim + kv_h * head_dim;
-                    let v_head = &v_cache[v_off..v_off + head_dim];
-                    unsafe { axpy_f32_avx2(weight, v_head, out_head) };
+                    for d in 0..head_dim {
+                        kv_slice[d] = f16::from_bits(v_cache[v_off + d]).to_f32();
+                    }
+                    unsafe { axpy_f32_avx2(weight, kv_slice, out_head) };
                 }
             });
     }
