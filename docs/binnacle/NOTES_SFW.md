@@ -92,4 +92,57 @@ Conway's Law notes that systems mirror an organization's communication structure
 
 While reasoning about how to create a computational model and different implementations got me with interesting question how to balance between pure abstraction and a realization. So lets say I use a Symbol to describe a set of possible options. If the symbol the options are too broad, then the symbol does nothing, if the symbol describe a narrowed set then the other options are sorted out... So even the selection of a symbol is an act of balance, a trade off. In VPL, I am going to stop for a while the computational model for now and do some experiments. Later go back to the model. Like an emerging computation model, I would like to have branches of exploration, some of those that will be useful and some that won't.
 
+## 17-12-2026 Status: Why Specs Are Scaffolding, Not Software
 
+With the advent of LLMs, the software industry—and perhaps society as a whole—has been flooded with new viewpoints. Some are valid and some are not, though validity always depends on context. Our challenge is finding the balance between alternative approaches to software engineering that make sense and those that don't.
+
+What requires my immediate attention is how to guide these processes. For me, the solution is shifting focus to the right level of abstraction. Like a seasoned investor tracking the stock market, I am going to measure the following nine metrics across three core areas:
+
+### The Investor Scorecard
+
+* **Codebase & Architectural Health**
+  
+  1. **Sunk Cost Accumulation:** Investment trapped in dead-end specifications and brittle generated code.
+  2. **Architectural Drift:** How far the system strays from its intended design over time.
+  3. **Signal-to-Noise Ratio:** The clarity of useful logic versus bloated, ambiguous context.
+* **Human & Maintainer Limits**
+  
+  4. **Cognitive Overload:** The mental strain required to reason about the system.
+  5. **Comprehension Debt:** The cost of onboarding and transferring knowledge when humans haven't written or internalized the code.
+  6. **Maintainer Complexity Ceiling:** The threshold where system complexity exceeds what humans can safely maintain.
+* **Product & Business Reality**
+  
+  7. **Time to Customer:** The speed of initial delivery.
+  8. **Customer Usage:** Real-world adoption and delivered value.
+  9. **Adaptation Velocity:** How quickly the software can pivot when the product vision evolves.
+
+### The Trap of Spec-Driven Development
+
+Specifications have existed in engineering for centuries. A spec is *"a detailed list of requirements, dimensions, materials, or standards that a product, design, system, or service must meet."* In electrical engineering, if you need to buy a cable or a breaker, you study existing device specs to write the spec for your broader system.
+
+In classical engineering (electrical, mechanical, electronics), this rigidity is mandatory because you cannot simply "recompile" a physical component after ordering it. A single specification passes through Conceptual Engineering, Detail Engineering, and Procurement. Months or years later, a physical part arrives, and if everything was done right, it fits seamlessly into the next component. Even with advanced tools and savvy teams, mistakes still slip into production—forcing engineers to make painful adjustments on the fly.
+
+Spec-driven LLM development assumes that feeding natural-language specs to an AI mimics how classical engineering translates a spec into a physical product. In doing so, it accidentally reinvents the rigid Waterfall model we spent decades escaping—turning *soft*ware into something brittle.
+
+### Code Is the Real Specification
+
+The flaw with spec-driven development is natural human language. It is full of ambiguities, flawed syllogisms, and constructs that defy logic—not to mention the unavoidable unknowns of any project. Programming languages were invented precisely to eliminate that ambiguity. Trying to replace code with English specifications moves our level of abstraction *backward*, not forward.
+
+When you build a workflow around LLM-generated code from bloated specs, the scorecard tells the real story:
+
+* **Sunk Cost Accumulation (1)** locks you into maintaining giant, brittle spec documents you can no longer abandon.
+  
+* **Signal-to-Noise Ratio (3)** drops and **Architectural Drift (2)** accelerates as ambiguous prompts generate inconsistent code patterns.
+  
+* **Cognitive Overload (4)** and **Comprehension Debt (5)** skyrocket when no human actually understands the generated system, pushing you past your **Maintainer Complexity Ceiling (6)**.
+  
+* Meanwhile, **Time to Customer (7)** might look fast initially, until **Adaptation Velocity (9)** stalls because nobody can safely change the codebase to match real **Customer Usage (8)**.
+
+### Software as Codified Intent
+
+Writing code has never been the real bottleneck; if you can learn your native language, you can learn any programming language. The real challenge is building software that people actually use—and keeping it reliable, adaptable, and maintainable as the world around it changes. Raw generation speed does not solve that.
+
+The deeper issue is treating software like a physical product to be manufactured and shipped. It isn't. **Software is codified intent**, and that intent must be carefully crafted for maintainability. Working in a lower-level programming grammar isn't busywork—it is the exact exercise that forces us to discover and clarify our true intent.
+
+Moving forward, I am separating the **intent** from the **spec**. I will use specs strictly as throwaway scaffolding—tools, tests, and PoCs—to clarify my thinking, while keeping the actual codebase as clean, small, and human-owned as possible.
+   
