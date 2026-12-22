@@ -11,3 +11,16 @@
 */spatial_computer/sim/learned_skills/*
 models/
 */target/*
+
+# VPL v2/v3 local runtime caches & large downloaded books/models
+frankenstein.txt
+*/sim/voices/*.onnx
+*/sim/voices/*.onnx.json
+*/sim/vpl_qspi_flash_node*.npz
+*/sim/vpl_layer2_corpus.json
+*/sim/vpl_layer2_q8_policy.json
+*/sim/vpl_node3_motor_memory.json
+*/sim/vpl_swarm_rules.json
+*/sim/vpl_calligraphic_journal.jsonl
+*/sim/vpl_mitosis_lineage.json
+*/sim/vpl_concept_bindings.json
