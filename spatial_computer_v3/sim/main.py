@@ -315,6 +315,28 @@ def main():
                     print(f"\n{ans}")
                     if not muted:
                         speak_system2_english(ans)
+                elif upper_read.startswith("SAVE "):
+                    cart_name = "".join(c for c in raw_read.strip()[5:].strip().lower() if c.isalnum() or c in ("_", "-"))
+                    if cart_name:
+                        import shutil
+                        sim_dir = os.path.dirname(__file__)
+                        cart_dir = os.path.join(sim_dir, "cartridges", cart_name)
+                        os.makedirs(cart_dir, exist_ok=True)
+                        layer2.sync_from_text_reader(text_reader)
+                        layer2._save_language_memory()
+                        with text_reader.lock:
+                            json.dump(text_reader.rule_graph, open(os.path.join(sim_dir, "vpl_swarm_rules.json"), "w"), indent=2)
+                        for fn in ("vpl_layer2_corpus.json", "vpl_swarm_rules.json", "vpl_layer2_q8_policy.json"):
+                            src_f = os.path.join(sim_dir, fn)
+                            if os.path.exists(src_f):
+                                shutil.copy2(src_f, os.path.join(cart_dir, fn))
+                        msg = f"[CARTRIDGE SAVED: {cart_name.upper()} | VOCAB={layer2.vocab_count}W | NODES={len(layer2.graph)}]"
+                        hub.last_event = msg[:66]
+                        binder.set_video_caption(f"SAVED: {cart_name.upper()}", ttl=90)
+                        code_event_glyph = ("MIND_SAVE", "#38bdf8")
+                        print(f"\n{msg}")
+                    else:
+                        print("\n[SAVE ERROR] Provide a valid cartridge name (e.g., SAVE my_mind)")
                 elif upper_read.startswith("LOAD "):
                     cart_name = raw_read.strip()[5:].strip().lower()
                     cart_dir = os.path.join(os.path.dirname(__file__), "cartridges", cart_name)
