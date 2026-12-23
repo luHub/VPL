@@ -1,3 +1,4 @@
+import json
 import argparse
 import os
 import time
@@ -314,6 +315,29 @@ def main():
                     print(f"\n{ans}")
                     if not muted:
                         speak_system2_english(ans)
+                elif upper_read.startswith("LOAD "):
+                    cart_name = raw_read.strip()[5:].strip().lower()
+                    cart_dir = os.path.join(os.path.dirname(__file__), "cartridges", cart_name)
+                    if os.path.isdir(cart_dir):
+                        import shutil
+                        for fn in ("vpl_layer2_corpus.json", "vpl_swarm_rules.json", "vpl_layer2_q8_policy.json"):
+                            src_f = os.path.join(cart_dir, fn)
+                            if os.path.exists(src_f):
+                                shutil.copy2(src_f, os.path.join(os.path.dirname(__file__), fn))
+                        layer2.__init__(corpus_path=os.path.join(os.path.dirname(__file__), "vpl_layer2_corpus.json"))
+                        with text_reader.lock:
+                            text_reader.rule_graph.clear()
+                            if os.path.exists(os.path.join(cart_dir, "vpl_swarm_rules.json")):
+                                text_reader.rule_graph.update(json.load(open(os.path.join(cart_dir, "vpl_swarm_rules.json"))))
+                        layer2.sync_from_text_reader(text_reader)
+                        msg = f"[CARTRIDGE LOADED: {cart_name.upper()} | VOCAB={layer2.vocab_count}W | NODES={len(layer2.graph)}]"
+                        hub.last_event = msg[:66]
+                        binder.set_video_caption(f"BRAIN: {cart_name.upper()}", ttl=90)
+                        code_event_glyph = ("MIND_SWAP", "#c084fc")
+                        print(f"\n{msg}")
+                    else:
+                        avail = os.listdir(os.path.join(os.path.dirname(__file__), "cartridges"))
+                        print(f"\n[CARTRIDGE NOT FOUND] Available: {avail}")
                 elif upper_read.startswith("ASK "):
                     question_txt = raw_read.strip()[4:].strip()
                     layer2.sync_from_text_reader(text_reader)
