@@ -427,7 +427,7 @@ class VPLLayer2Reasoner:
             "those", "have", "has", "had", "from", "they", "them", "their", "there",
             "which", "when", "will", "would", "could", "should", "into", "upon", "over",
             "under", "after", "before", "also", "only", "just", "very", "such", "some",
-            "more", "most", "other", "than", "then", "been", "being", "having", "each",
+            "more", "most", "other", "than", "then", "been", "being", "having", "each", "whom", "whose", "where", "there", "here",
         }
         tokens = [t for t in self._tokenize_english(question) if t not in stop_words and len(t) > 1]
 
@@ -560,7 +560,7 @@ class VPLLayer2Reasoner:
             for src in list(self.graph.keys()):
                 edges = self.graph[src]
                 for dst in list(edges.keys()):
-                    edges[dst] *= 0.90  # gentle forgetting curve for unused edges
+                    edges[dst] *= 0.97  # gentle forgetting curve for unused edges
                     if edges[dst] < 0.30:
                         del edges[dst]
                         pruned_edges += 1
@@ -606,7 +606,7 @@ class VPLLayer2Reasoner:
             for w1 in list(self.bigram_weights.keys()):
                 for w2 in list(self.bigram_weights[w1].keys()):
                     self.bigram_weights[w1][w2] *= 0.92
-                    if self.bigram_weights[w1][w2] < 0.35:
+                    if self.bigram_weights[w1][w2] < 0.12:
                         del self.bigram_weights[w1][w2]
                 if not self.bigram_weights[w1]:
                     del self.bigram_weights[w1]
