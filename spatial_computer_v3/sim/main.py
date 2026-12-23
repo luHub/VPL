@@ -327,8 +327,11 @@ def main():
                         layer2.__init__(corpus_path=os.path.join(os.path.dirname(__file__), "vpl_layer2_corpus.json"))
                         with text_reader.lock:
                             text_reader.rule_graph.clear()
-                            if os.path.exists(os.path.join(cart_dir, "vpl_swarm_rules.json")):
-                                text_reader.rule_graph.update(json.load(open(os.path.join(cart_dir, "vpl_swarm_rules.json"))))
+                            try:
+                                if os.path.exists(os.path.join(cart_dir, "vpl_swarm_rules.json")):
+                                    text_reader.rule_graph.update(json.load(open(os.path.join(cart_dir, "vpl_swarm_rules.json"))))
+                            except Exception:
+                                pass
                         layer2.sync_from_text_reader(text_reader)
                         msg = f"[CARTRIDGE LOADED: {cart_name.upper()} | VOCAB={layer2.vocab_count}W | NODES={len(layer2.graph)}]"
                         hub.last_event = msg[:66]
