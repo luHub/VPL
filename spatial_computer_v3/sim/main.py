@@ -117,8 +117,8 @@ class AudioReflexIO:
         if clean_concept and text_reader is not None and spoken_word not in (clean_concept, "SIL"):
             with text_reader.lock:
                 if spoken_word not in text_reader.rule_graph:
-                    if len(text_reader.rule_graph) < 16384:
-            text_reader.rule_graph[spoken_word] = clean_concept
+                        if len(text_reader.rule_graph) < 16384:
+                text_reader.rule_graph[spoken_word] = clean_concept
                     print(f"[VPL NODE {self.node_id} LEXICON] Coined '{spoken_word}' -> {clean_concept}")
 
         return spoken_word
