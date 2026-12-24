@@ -117,7 +117,8 @@ class AudioReflexIO:
         if clean_concept and text_reader is not None and spoken_word not in (clean_concept, "SIL"):
             with text_reader.lock:
                 if spoken_word not in text_reader.rule_graph:
-                    text_reader.rule_graph[spoken_word] = clean_concept
+                    if len(text_reader.rule_graph) < 16384:
+            text_reader.rule_graph[spoken_word] = clean_concept
                     print(f"[VPL NODE {self.node_id} LEXICON] Coined '{spoken_word}' -> {clean_concept}")
 
         return spoken_word
@@ -325,7 +326,9 @@ def main():
                         layer2.sync_from_text_reader(text_reader)
                         layer2._save_language_memory()
                         with text_reader.lock:
-                            json.dump(text_reader.rule_graph, open(os.path.join(sim_dir, "vpl_swarm_rules.json"), "w"), indent=2)
+                            rules_snap = dict(text_reader.rule_graph)
+                        with open(os.path.join(sim_dir, "vpl_swarm_rules.json"), "w") as f_out:
+                            json.dump(rules_snap, f_out, indent=2)
                         for fn in ("vpl_layer2_corpus.json", "vpl_swarm_rules.json", "vpl_layer2_q8_policy.json"):
                             src_f = os.path.join(sim_dir, fn)
                             if os.path.exists(src_f):
