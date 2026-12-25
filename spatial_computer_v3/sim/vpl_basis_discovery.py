@@ -89,6 +89,10 @@ class RecursiveBasisEngine:
             new_M[k, :k] = coupling
             new_M[:k, k] = coupling
         new_M[k, k] = 0.875  # Q8.8 resonant eigenvalue (224 / 256)
+        eig = np.linalg.eigvalsh(new_M)
+        spec = float(np.max(np.abs(eig))) if eig.size else 0.0
+        if spec > 0.96:
+            new_M = self.quantize_q88(new_M * (0.96 / spec))
         self.M_lifted = new_M
         self._save()
 

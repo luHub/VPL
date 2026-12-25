@@ -369,7 +369,7 @@ def main():
                         avail = os.listdir(os.path.join(os.path.dirname(__file__), "cartridges"))
                         print(f"\n[CARTRIDGE NOT FOUND] Available: {avail}")
                     _vec16 = np.tile(text_reader.encode_text_to_vector(raw_read), 2)[:16]
-                    _disc = basis_engine.observe_and_discover(_vec16, surprise=1.65, label_hint=raw_read.split()[0] if raw_read.split() else "STIM")
+                    _disc = basis_engine.observe_and_discover(_vec16, surprise=1.65, label_hint=[w.strip("?.!,") for w in raw_read.split() if w.upper() not in {"ASK","LOAD","SAVE","THINK","WHAT","IS","A","AN","THE"}][-1] if [w for w in raw_read.split() if w.upper() not in {"ASK","LOAD","SAVE","THINK","WHAT","IS","A","AN","THE"}] else "STIM")
                     if _disc is not None:
                         print(f"[VPL BASIS DISCOVERY] Minted orthogonal axis v{_disc['dim_index']} ({_disc['label']}) | ||e_perp||={_disc['residual_norm']} | Space=R^{_disc['total_dims']}")
                 elif upper_read == "BASIS":
