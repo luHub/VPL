@@ -151,6 +151,7 @@ class AudioReflexIO:
                 pass
 
 def main():
+    basis_engine = RecursiveBasisEngine(ambient_dim=16, max_dims=16)
     parser = argparse.ArgumentParser(description="VPL Spatial Computer Simulator v2")
     parser.add_argument("--node", type=int, default=1, choices=[1, 2, 3], help="Swarm Node ID (1, 2, or 3)")
     parser.add_argument("--gen", type=int, default=1, help="Evolutionary Generation number")
