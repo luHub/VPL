@@ -1,3 +1,4 @@
+from spatial_computer_v3.sim.vpl_basis_discovery import RecursiveBasisEngine
 import json
 import argparse
 import os
@@ -366,6 +367,8 @@ def main():
                     else:
                         avail = os.listdir(os.path.join(os.path.dirname(__file__), "cartridges"))
                         print(f"\n[CARTRIDGE NOT FOUND] Available: {avail}")
+                elif upper_read == "BASIS":
+                    print(f"\n{basis_engine.summary()}")
                 elif upper_read.startswith("ASK "):
                     question_txt = raw_read.strip()[4:].strip()
                     layer2.sync_from_text_reader(text_reader)
