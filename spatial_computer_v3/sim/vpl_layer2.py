@@ -422,6 +422,9 @@ class VPLLayer2Reasoner:
         return out
 
     def answer_question(self, question: str, text_reader=None) -> str:
+        question = question.strip()
+        if question.upper().startswith("ASK "):
+            question = question[4:].strip()
         """Extracts key concepts from a user question, traces multi-hop paths, and composes a reply."""
         stop_words = {
             "what", "who", "how", "why", "when", "where", "is", "are", "was", "were",
