@@ -257,9 +257,9 @@ class VPLLayer2Reasoner:
             with self._lock:
                 payload = {
                     "sentence_starts": self.sentence_starts[-256:],
-                    "bigram": {k: dict(v) for k, v in list(self.bigram_weights.items())[:15000]},
-                    "trigram": {f"{k[0]}|{k[1]}": dict(v) for k, v in list(self.trigram_weights.items())[:25000]},
-                    "hebbian_skip": {k: dict(v) for k, v in list(self.hebbian_skip.items())[:10000]},
+                    "bigram": {k: dict(v) for k, v in list(self.bigram_weights.items())[:80000]},
+                    "trigram": {f"{k[0]}|{k[1]}": dict(v) for k, v in list(self.trigram_weights.items())[:80000]},
+                    "hebbian_skip": {k: dict(v) for k, v in list(self.hebbian_skip.items())[:80000]},
                 }
             with open(self.corpus_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
