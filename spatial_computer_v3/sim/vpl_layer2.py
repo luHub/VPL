@@ -170,7 +170,11 @@ class VPLLayer2Reasoner:
             self.vocab_count = len(self.bigram_weights)
 
         if save:
-            self._save_language_memory()
+                    for src in list(self.graph.keys()):
+            if len(self.graph[src]) > 12:
+                top12 = dict(sorted(self.graph[src].items(), key=lambda x: x[1], reverse=True)[:12])
+                self.graph[src] = top12
+        self._save_language_memory()
         return len(tokens)
 
     def generate_english_sentence(self, seed_word: str = "", max_words: int = 16, temperature: float = 0.75) -> str:
