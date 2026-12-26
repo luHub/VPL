@@ -579,7 +579,7 @@ class VPLLayer2Reasoner:
                     del self.graph[src]
 
             # 2. Compile strongest surviving multi-hop chains into 1-hop Q8.8 reflexes
-            for root in list(self.graph.keys()):
+            for root in list(self.graph.keys())[:300]:
                 path = self.tree_of_thought_search(root, depth=5)
                 if len(path) >= 3:
                     target = path[-1]
